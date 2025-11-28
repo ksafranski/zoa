@@ -4,14 +4,20 @@ export class Blob {
   private vx: number = 0;
   private vy: number = 0;
   private radius: number = 30;
-  private maxSpeed: number = 0.15; // pixels per millisecond - slow amoeba movement
-  private minSpeed: number = 0.02; // Minimum drift speed - gentle drift
+  private baseMaxSpeed: number = 0.08; // Base max speed (pixels per millisecond) - slower movement
+  private maxSpeed: number = 0.08; // Current max speed (scaled by distance)
+  private minSpeed: number = 0.01; // Minimum drift speed - gentle drift
   private accelerationTime: number = 300; // Quick acceleration phase (ms)
-  private decelerationTime: number = 3500; // Long, slow deceleration phase (ms)
-  private movePhase: 'accelerating' | 'decelerating' | 'drifting' = 'drifting';
+  private baseDecelerationTime: number = 3500; // Base deceleration time (ms) - scales with distance
+  private decelerationTime: number = 3500; // Current deceleration time (scaled by distance)
+  private movePhase: 'accelerating' | 'maintaining' | 'decelerating' | 'drifting' = 'drifting';
   private phaseTimer: number = 0;
   private targetVx: number = 0;
   private targetVy: number = 0;
+  private targetX: number | null = null;
+  private targetY: number | null = null;
+  private totalDistance: number = 0;
+  private maintainingTime: number = 0;
   private maxWidth: number;
   private maxHeight: number;
   private morphTime: number = 0; // Time for morphing animation
@@ -30,6 +36,39 @@ export class Blob {
     this.maxHeight = maxHeight;
   }
 
+  /**
+   * Calculate speed multiplier based on distance in blob widths
+   * 1 blob width = slower (0.5x), 5+ blob widths = faster (1.5x)
+   */
+  private calculateSpeedMultiplier(distance: number): number {
+    const blobWidth = this.radius * 2;
+    const distanceInWidths = distance / blobWidth;
+    
+    // Scale from 0.5x at 1 width to 1.5x at 5+ widths
+    // Use smooth curve: 0.5 + (distanceInWidths - 1) / 4 * 1.0
+    // Clamp between 0.5 and 1.5
+    const multiplier = Math.max(0.5, Math.min(1.5, 0.5 + (distanceInWidths - 1) / 4 * 1.0));
+    return multiplier;
+  }
+
+  /**
+   * Calculate deceleration time based on distance
+   * Shorter distances = faster deceleration (shorter time)
+   * Longer distances = slower deceleration (longer time)
+   */
+  private calculateDecelerationTime(distance: number): number {
+    const blobWidth = this.radius * 2;
+    const distanceInWidths = distance / blobWidth;
+    
+    // Scale deceleration time: shorter for short distances, longer for long distances
+    // At 1 blob width: 0.3x deceleration time (faster deceleration)
+    // At 5+ blob widths: 1.0x deceleration time (normal deceleration)
+    // Use smooth curve: 0.3 + (distanceInWidths - 1) / 4 * 0.7
+    // Clamp between 0.3 and 1.0
+    const timeMultiplier = Math.max(0.3, Math.min(1.0, 0.3 + (distanceInWidths - 1) / 4 * 0.7));
+    return this.baseDecelerationTime * timeMultiplier;
+  }
+
   public setTarget(x: number, y: number): void {
     // Calculate direction from blob to click point
     const dx = x - this.x;
@@ -37,9 +76,47 @@ export class Blob {
     const distance = Math.sqrt(dx * dx + dy * dy);
     
     if (distance > 0) {
+      // Store target position and total distance
+      this.targetX = x;
+      this.targetY = y;
+      this.totalDistance = distance;
+      
+      // Calculate speed multiplier based on distance in blob widths
+      const speedMultiplier = this.calculateSpeedMultiplier(distance);
+      this.maxSpeed = this.baseMaxSpeed * speedMultiplier;
+      // Scale minSpeed proportionally
+      this.minSpeed = 0.01 * speedMultiplier;
+      
+      // Calculate deceleration time based on distance (shorter distances = faster deceleration)
+      this.decelerationTime = this.calculateDecelerationTime(distance);
+      
       // Set target velocity in the direction of the click
       this.targetVx = (dx / distance) * this.maxSpeed;
       this.targetVy = (dy / distance) * this.maxSpeed;
+      
+      // Calculate distance needed for acceleration (approximate)
+      // Using average speed during acceleration with ease-out curve (1 - (1-t)^3)
+      // Average speed ≈ maxSpeed * 0.75 (integrated ease-out curve)
+      const avgAccelSpeed = this.maxSpeed * 0.75;
+      const accelDistance = avgAccelSpeed * this.accelerationTime;
+      
+      // Calculate distance needed for deceleration (approximate)
+      // Average speed during deceleration (linear ease-in: 1 - t)
+      const avgDecelSpeed = (this.maxSpeed + this.minSpeed) / 2;
+      const decelDistance = avgDecelSpeed * this.decelerationTime;
+      
+      // Calculate maintained speed phase duration
+      const totalPhaseDistance = accelDistance + decelDistance;
+      if (distance > totalPhaseDistance) {
+        // We have room for a maintained speed phase
+        const maintainingDistance = distance - totalPhaseDistance;
+        this.maintainingTime = maintainingDistance / this.maxSpeed;
+      } else {
+        // Distance is too short for full accel/decel phases
+        // No maintained speed phase - will transition directly from accel to decel
+        // The phases will naturally adjust as we approach the target
+        this.maintainingTime = 0;
+      }
       
       // Start acceleration phase
       this.movePhase = 'accelerating';
@@ -64,13 +141,78 @@ export class Blob {
       this.vx = this.targetVx * eased;
       this.vy = this.targetVy * eased;
       
-      // Switch to deceleration phase when acceleration is complete
-      if (progress >= 1) {
+      // Check if we need to start decelerating early based on distance
+      let shouldTransition = false;
+      if (this.targetX !== null && this.targetY !== null && this.maintainingTime === 0) {
+        const dx = this.targetX - this.x;
+        const dy = this.targetY - this.y;
+        const distanceToTarget = Math.sqrt(dx * dx + dy * dy);
+        
+        // Calculate distance needed for deceleration
+        const avgDecelSpeed = (this.maxSpeed + this.minSpeed) / 2;
+        const decelDistance = avgDecelSpeed * this.decelerationTime;
+        
+        // Start decelerating early if we're close enough
+        if (distanceToTarget <= decelDistance) {
+          shouldTransition = true;
+        }
+      }
+      
+      // Transition to maintaining or decelerating when acceleration completes or early if needed
+      if (progress >= 1 || shouldTransition) {
+        // Ensure we're at max speed (or current speed if transitioning early)
+        const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        if (speed > 0.001) {
+          const dirX = this.vx / speed;
+          const dirY = this.vy / speed;
+          // If transitioning early, use current speed; otherwise use max speed
+          const targetSpeed = shouldTransition ? speed : this.maxSpeed;
+          this.vx = dirX * targetSpeed;
+          this.vy = dirY * targetSpeed;
+        }
+        
+        // Transition to maintaining phase if we have one, otherwise go straight to decelerating
+        if (this.maintainingTime > 0 && !shouldTransition) {
+          this.movePhase = 'maintaining';
+          this.phaseTimer = 0;
+        } else {
+          this.movePhase = 'decelerating';
+          this.phaseTimer = 0;
+        }
+      }
+    } else if (this.movePhase === 'maintaining') {
+      // Maintain max speed phase
+      // Keep velocity at max speed in the target direction
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > 0.001) {
+        const dirX = this.vx / speed;
+        const dirY = this.vy / speed;
+        this.vx = dirX * this.maxSpeed;
+        this.vy = dirY * this.maxSpeed;
+      }
+      
+      // Check distance to target and transition early if needed
+      if (this.targetX !== null && this.targetY !== null) {
+        const dx = this.targetX - this.x;
+        const dy = this.targetY - this.y;
+        const distanceToTarget = Math.sqrt(dx * dx + dy * dy);
+        
+        // Calculate distance needed for deceleration
+        const avgDecelSpeed = (this.maxSpeed + this.minSpeed) / 2;
+        const decelDistance = avgDecelSpeed * this.decelerationTime;
+        
+        // Start decelerating when we're close enough OR when maintaining phase completes
+        if (distanceToTarget <= decelDistance || this.phaseTimer >= this.maintainingTime) {
+          this.movePhase = 'decelerating';
+          this.phaseTimer = 0;
+        }
+      } else if (this.phaseTimer >= this.maintainingTime) {
+        // Fallback: transition when maintaining phase completes
         this.movePhase = 'decelerating';
         this.phaseTimer = 0;
       }
     } else if (this.movePhase === 'decelerating') {
-      // Long deceleration phase
+      // Deceleration phase - time scales with distance
       const progress = Math.min(1, this.phaseTimer / this.decelerationTime);
       // Ease in curve for smooth deceleration
       const eased = 1 - progress;
@@ -87,9 +229,26 @@ export class Blob {
         this.vy = dirY * currentSpeed;
       }
       
+      // Check if we've reached the target
+      if (this.targetX !== null && this.targetY !== null) {
+        const dx = this.targetX - this.x;
+        const dy = this.targetY - this.y;
+        const distanceToTarget = Math.sqrt(dx * dx + dy * dy);
+        
+        // If we're very close to target, smoothly transition to drifting
+        // Ensure we've slowed down enough before switching
+        if (distanceToTarget < 5 && currentSpeed <= this.minSpeed * 1.5) {
+          this.movePhase = 'drifting';
+          this.targetX = null;
+          this.targetY = null;
+        }
+      }
+      
       // Switch to drifting phase when deceleration is complete
       if (progress >= 1) {
         this.movePhase = 'drifting';
+        this.targetX = null;
+        this.targetY = null;
       }
     } else {
       // Drifting phase - maintain minimum speed
@@ -144,6 +303,8 @@ export class Blob {
     // Switch to drifting phase when hitting a wall
     if (hitWall) {
       this.movePhase = 'drifting';
+      this.targetX = null;
+      this.targetY = null;
     }
   }
 
