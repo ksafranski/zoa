@@ -1,13 +1,13 @@
-import { Blob } from './blob';
-import { SmallBlob } from './smallBlob';
-import { InchWorm } from './inchWorm';
+import { Zoa } from './zoa';
+import { Germ } from './germ';
+import { Worm } from './worm';
 
 export class Game {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private blob: Blob;
-  private smallBlobs: SmallBlob[] = [];
-  private inchWorms: InchWorm[] = [];
+  private zoa: Zoa;
+  private germs: Germ[] = [];
+  private worms: Worm[] = [];
   private animationFrameId: number | null = null;
   private score: number = 0;
 
@@ -23,30 +23,30 @@ export class Game {
     this.resize();
     window.addEventListener('resize', () => this.resize());
 
-    // Initialize blob at center
-    this.blob = new Blob(
+    // Initialize zoa at center
+    this.zoa = new Zoa(
       this.canvas.width / 2,
       this.canvas.height / 2,
       this.canvas.width,
       this.canvas.height
     );
 
-    // Initialize small blobs (10-25 random number)
-    const numSmallBlobs = 10 + Math.floor(Math.random() * 16); // 10 to 25
-    const mainBlobRadius = this.blob.getRadius();
+    // Initialize bacteria (10-25 random number)
+    const numGerms = 10 + Math.floor(Math.random() * 16); // 10 to 25
+    const mainZoaRadius = this.zoa.getRadius();
     
-    // Helper function to spawn a creature at a valid position
-    const spawnCreature = (spawnX: number, spawnY: number, margin: number): { x: number; y: number } => {
-      // Check if too close to main blob center
+    // Helper function to spawn a bacterium at a valid position
+    const spawnBacterium = (spawnX: number, spawnY: number, margin: number): { x: number; y: number } => {
+      // Check if too close to main zoa center
       const dx = spawnX - this.canvas.width / 2;
       const dy = spawnY - this.canvas.height / 2;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
       // If too close, try again with a different random position
-      if (distance < mainBlobRadius * 2.5) {
+      if (distance < mainZoaRadius * 2.5) {
         // Retry with a position further from center
         const angle = Math.random() * Math.PI * 2;
-        const minDistance = mainBlobRadius * 2.5;
+        const minDistance = mainZoaRadius * 2.5;
         const maxDistance = Math.min(this.canvas.width, this.canvas.height) / 2 - margin;
         const dist = minDistance + Math.random() * (maxDistance - minDistance);
         const newX = this.canvas.width / 2 + Math.cos(angle) * dist;
@@ -61,26 +61,26 @@ export class Game {
       }
     };
     
-    for (let i = 0; i < numSmallBlobs; i++) {
-      // Random position, ensuring they don't spawn too close to edges or main blob
-      const margin = mainBlobRadius * 2;
+    for (let i = 0; i < numGerms; i++) {
+      // Random position, ensuring they don't spawn too close to edges or main zoa
+      const margin = mainZoaRadius * 2;
       const x = margin + Math.random() * (this.canvas.width - margin * 2);
       const y = margin + Math.random() * (this.canvas.height - margin * 2);
       
-      const pos = spawnCreature(x, y, margin);
-      this.smallBlobs.push(new SmallBlob(pos.x, pos.y, this.canvas.width, this.canvas.height, mainBlobRadius));
+      const pos = spawnBacterium(x, y, margin);
+      this.germs.push(new Germ(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius));
     }
     
-    // Initialize inch worms (5-15 random number)
-    const numInchWorms = 5 + Math.floor(Math.random() * 11); // 5 to 15
-    for (let i = 0; i < numInchWorms; i++) {
-      // Random position, ensuring they don't spawn too close to edges or main blob
-      const margin = mainBlobRadius * 2;
+    // Initialize worms (5-15 random number)
+    const numWorms = 5 + Math.floor(Math.random() * 11); // 5 to 15
+    for (let i = 0; i < numWorms; i++) {
+      // Random position, ensuring they don't spawn too close to edges or main zoa
+      const margin = mainZoaRadius * 2;
       const x = margin + Math.random() * (this.canvas.width - margin * 2);
       const y = margin + Math.random() * (this.canvas.height - margin * 2);
       
-      const pos = spawnCreature(x, y, margin);
-      this.inchWorms.push(new InchWorm(pos.x, pos.y, this.canvas.width, this.canvas.height, mainBlobRadius));
+      const pos = spawnBacterium(x, y, margin);
+      this.worms.push(new Worm(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius));
     }
 
     // Handle clicks
@@ -90,16 +90,16 @@ export class Game {
   private resize(): void {
     this.canvas.width = window.innerWidth;
     this.canvas.height = window.innerHeight;
-    if (this.blob) {
-      this.blob.setBounds(this.canvas.width, this.canvas.height);
+    if (this.zoa) {
+      this.zoa.setBounds(this.canvas.width, this.canvas.height);
     }
-    // Update bounds for all small blobs
-    for (const smallBlob of this.smallBlobs) {
-      smallBlob.setBounds(this.canvas.width, this.canvas.height);
+    // Update bounds for all bacteria
+    for (const germ of this.germs) {
+      germ.setBounds(this.canvas.width, this.canvas.height);
     }
-    // Update bounds for all inch worms
-    for (const inchWorm of this.inchWorms) {
-      inchWorm.setBounds(this.canvas.width, this.canvas.height);
+    // Update bounds for all worms
+    for (const worm of this.worms) {
+      worm.setBounds(this.canvas.width, this.canvas.height);
     }
   }
 
@@ -107,33 +107,33 @@ export class Game {
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    this.blob.setTarget(x, y);
+    this.zoa.setTarget(x, y);
   }
 
   private update(deltaTime: number): void {
-    this.blob.update(deltaTime);
+    this.zoa.update(deltaTime);
     
-    // Combine all creatures for hair pull forces (pass actual instances, not wrappers)
-    const allCreatures: any[] = [...this.smallBlobs, ...this.inchWorms];
+    // Combine all bacteria for hair pull forces (pass actual instances, not wrappers)
+    const allBacteria: any[] = [...this.germs, ...this.worms];
     
-    // Apply hair pull forces to all creatures
-    this.blob.applyHairPullForces(allCreatures);
+    // Apply hair pull forces to all bacteria
+    this.zoa.applyHairPullForces(allBacteria);
     
-    const mainBlobRef = {
-      getX: () => this.blob.getX(),
-      getY: () => this.blob.getY(),
-      getRadius: () => this.blob.getRadius()
+    const mainZoaRef = {
+      getX: () => this.zoa.getX(),
+      getY: () => this.zoa.getY(),
+      getRadius: () => this.zoa.getRadius()
     };
     
-    // Combine all creatures for avoidance (as wrapper objects for inch worms)
-    const allCreaturesForAvoidance = [
-      ...this.smallBlobs.map(b => ({
+    // Combine all bacteria for avoidance (as wrapper objects for worms)
+    const allBacteriaForAvoidance = [
+      ...this.germs.map(b => ({
         getX: () => b.getX(),
         getY: () => b.getY(),
         getRadius: () => b.getRadius(),
         shouldRemove: () => b.shouldRemove()
       })),
-      ...this.inchWorms.map(w => ({
+      ...this.worms.map(w => ({
         getX: () => w.getX(),
         getY: () => w.getY(),
         getRadius: () => w.getRadius(),
@@ -141,60 +141,60 @@ export class Game {
       }))
     ];
     
-    // Update all small blobs with avoidance information (pass actual SmallBlob array)
-    for (const smallBlob of this.smallBlobs) {
-      smallBlob.update(deltaTime, this.smallBlobs, mainBlobRef);
+    // Update all germs with avoidance information (pass actual Germ array)
+    for (const germ of this.germs) {
+      germ.update(deltaTime, this.germs, mainZoaRef);
       
-      // Check if creature is grabbed by 2+ hairs and is under the blob (completely consumed)
-      if (!smallBlob.shouldRemove() && this.blob.isCreatureGrabbed(smallBlob) && smallBlob.isUnderBlob(mainBlobRef)) {
-        // Only score once per creature
-        if (!smallBlob['hasBeenScored']) {
-          // Calculate score based on creature size on a scale of 1-10
-          // Creatures range from 3px (smallest) to 9px (largest) radius
+      // Check if bacterium is grabbed by 2+ hairs and is under the zoa (completely consumed)
+      if (!germ.shouldRemove() && this.zoa.isBacteriumGrabbed(germ) && germ.isUnderBlob(mainZoaRef)) {
+        // Only score once per bacterium
+        if (!germ.hasBeenScored) {
+          // Calculate score based on bacterium size on a scale of 1-10
+          // Bacteria range from 3px (smallest) to 9px (largest) radius
           // Map radius 3-9 to score 1-10: score = 1.5 * radius - 3.5
-          const radius = smallBlob.getRadius();
+          const radius = germ.getRadius();
           const points = Math.round(1.5 * radius - 3.5);
           const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
           this.score += clampedPoints;
-          smallBlob['hasBeenScored'] = true;
+          germ.hasBeenScored = true;
           
-          // Grow the blob slightly when consuming a creature
-          this.blob.grow(1.2);
+          // Grow the zoa slightly when consuming a bacterium
+          this.zoa.grow(1.2);
         }
         
-        // Disappear instantly when completely under blob
-        smallBlob.startFadeOut();
+        // Disappear instantly when completely under zoa
+        germ.startFadeOut();
       }
     }
     
-    // Update all inch worms with avoidance information (pass wrapper array)
-    for (const inchWorm of this.inchWorms) {
-      inchWorm.update(deltaTime, allCreaturesForAvoidance, mainBlobRef);
+    // Update all worms with avoidance information (pass wrapper array)
+    for (const worm of this.worms) {
+      worm.update(deltaTime, allBacteriaForAvoidance, mainZoaRef);
       
-      // Check if creature is grabbed by 2+ hairs and is under the blob (completely consumed)
-      if (!inchWorm.shouldRemove() && this.blob.isCreatureGrabbed(inchWorm) && inchWorm.isUnderBlob(mainBlobRef)) {
-        // Only score once per creature
-        if (!inchWorm['hasBeenScored']) {
-          // Calculate score based on creature size on a scale of 1-10
-          // Use same scoring system as small blobs
-          const radius = inchWorm.getRadius();
+      // Check if bacterium is grabbed by 2+ hairs and is under the zoa (completely consumed)
+      if (!worm.shouldRemove() && this.zoa.isBacteriumGrabbed(worm) && worm.isUnderBlob(mainZoaRef)) {
+        // Only score once per bacterium
+        if (!worm.hasBeenScored) {
+          // Calculate score based on bacterium size on a scale of 1-10
+          // Use same scoring system as germs
+          const radius = worm.getRadius();
           const points = Math.round(1.5 * radius - 3.5);
           const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
           this.score += clampedPoints;
-          inchWorm['hasBeenScored'] = true;
+          worm.hasBeenScored = true;
           
-          // Grow the blob slightly when consuming a creature
-          this.blob.grow(1.2);
+          // Grow the zoa slightly when consuming a bacterium
+          this.zoa.grow(1.2);
         }
         
-        // Disappear instantly when completely under blob
-        inchWorm.startFadeOut();
+        // Disappear instantly when completely under zoa
+        worm.startFadeOut();
       }
     }
     
-    // Remove faded-out creatures
-    this.smallBlobs = this.smallBlobs.filter(blob => !blob.shouldRemove());
-    this.inchWorms = this.inchWorms.filter(worm => !worm.shouldRemove());
+    // Remove faded-out bacteria
+    this.germs = this.germs.filter(germ => !germ.shouldRemove());
+    this.worms = this.worms.filter(worm => !worm.shouldRemove());
   }
 
   private render(): void {
@@ -209,47 +209,47 @@ export class Game {
     this.ctx.fillStyle = gradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // Separate creatures into grabbed and not grabbed
-    const grabbedSmallBlobs: SmallBlob[] = [];
-    const notGrabbedSmallBlobs: SmallBlob[] = [];
-    for (const smallBlob of this.smallBlobs) {
-      if (this.blob.isCreatureGrabbed(smallBlob)) {
-        grabbedSmallBlobs.push(smallBlob);
+    // Separate bacteria into grabbed and not grabbed
+    const grabbedGerms: Germ[] = [];
+    const notGrabbedGerms: Germ[] = [];
+    for (const germ of this.germs) {
+      if (this.zoa.isBacteriumGrabbed(germ)) {
+        grabbedGerms.push(germ);
       } else {
-        notGrabbedSmallBlobs.push(smallBlob);
+        notGrabbedGerms.push(germ);
       }
     }
     
-    const grabbedInchWorms: InchWorm[] = [];
-    const notGrabbedInchWorms: InchWorm[] = [];
-    for (const inchWorm of this.inchWorms) {
-      if (this.blob.isCreatureGrabbed(inchWorm)) {
-        grabbedInchWorms.push(inchWorm);
+    const grabbedWorms: Worm[] = [];
+    const notGrabbedWorms: Worm[] = [];
+    for (const worm of this.worms) {
+      if (this.zoa.isBacteriumGrabbed(worm)) {
+        grabbedWorms.push(worm);
       } else {
-        notGrabbedInchWorms.push(inchWorm);
+        notGrabbedWorms.push(worm);
       }
     }
     
-    // Draw grabbed creatures first (below the blob)
-    for (const smallBlob of grabbedSmallBlobs) {
-      smallBlob.render(this.ctx);
+    // Draw grabbed bacteria first (below the zoa)
+    for (const germ of grabbedGerms) {
+      germ.render(this.ctx);
     }
-    for (const inchWorm of grabbedInchWorms) {
-      inchWorm.render(this.ctx);
+    for (const worm of grabbedWorms) {
+      worm.render(this.ctx);
     }
     
-    // Combine all creatures for blob rendering (pass actual instances)
-    const allCreaturesForRender = [...this.smallBlobs, ...this.inchWorms];
+    // Combine all bacteria for zoa rendering (pass actual instances)
+    const allBacteriaForRender = [...this.germs, ...this.worms];
     
-    // Draw blob with creature interaction for hairs
-    this.blob.renderWithCreatures(this.ctx, allCreaturesForRender);
+    // Draw zoa with bacterium interaction for hairs
+    this.zoa.renderWithBacteria(this.ctx, allBacteriaForRender);
     
-    // Draw non-grabbed creatures on top
-    for (const smallBlob of notGrabbedSmallBlobs) {
-      smallBlob.render(this.ctx);
+    // Draw non-grabbed bacteria on top
+    for (const germ of notGrabbedGerms) {
+      germ.render(this.ctx);
     }
-    for (const inchWorm of notGrabbedInchWorms) {
-      inchWorm.render(this.ctx);
+    for (const worm of notGrabbedWorms) {
+      worm.render(this.ctx);
     }
     
     // Draw vignette effect (radial gradient with darker edges)
@@ -267,14 +267,7 @@ export class Game {
     this.ctx.fillStyle = vignetteGradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     
-    // Draw score in upper-right corner
-    this.ctx.save();
-    this.ctx.fillStyle = '#ffffff';
-    this.ctx.font = '300 18px Arial'; // Weight 300, 3/4 of 24px = 18px
-    this.ctx.textAlign = 'right';
-    this.ctx.textBaseline = 'top';
-    this.ctx.fillText(`Score: ${this.score}`, this.canvas.width - 20, 20);
-    this.ctx.restore();
+    // Score is hidden - growth of zoa is the visual indicator of progress
   }
 
   private gameLoop = (timestamp: number): void => {

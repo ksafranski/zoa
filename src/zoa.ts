@@ -1,4 +1,4 @@
-export class Blob {
+export class Zoa {
   private x: number;
   private y: number;
   private vx: number = 0;
@@ -29,8 +29,8 @@ export class Blob {
   private morphTime: number = 0; // Time for morphing animation
   private numPoints: number = 16; // Number of points for amoeba shape
   private morphAmplitude: number = 8; // How much the shape can morph (subtle)
-  private dots: Array<{ relX: number; relY: number; radius: number; baseAngle: number; baseDistance: number }> = []; // Dots inside blob with random movement
-  private hairGrabStates: Map<any, Array<{ hairIndex: number; baseX: number; baseY: number; targetX: number; targetY: number; currentX: number; currentY: number }>> = new Map(); // Track which hairs are grabbing which creatures
+  private dots: Array<{ relX: number; relY: number; radius: number; baseAngle: number; baseDistance: number }> = []; // Dots inside zoa with random movement
+  private hairGrabStates: Map<any, Array<{ hairIndex: number; baseX: number; baseY: number; targetX: number; targetY: number; currentX: number; currentY: number }>> = new Map(); // Track which hairs are grabbing which bacteria
   private hairPositions: Map<number, { currentX: number; currentY: number }> = new Map(); // Track smooth positions for each hair
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number) {
@@ -39,7 +39,7 @@ export class Blob {
     this.maxWidth = maxWidth;
     this.maxHeight = maxHeight;
     
-    // Initialize dots inside blob (evenly distributed, avoiding gradient edge area)
+    // Initialize dots inside zoa (evenly distributed, avoiding gradient edge area)
     const numDots = 15;
     const maxAttempts = 200;
     let attempts = 0;
@@ -103,12 +103,12 @@ export class Blob {
   }
 
   /**
-   * Grow the blob slightly when consuming a creature
+   * Grow the zoa slightly when consuming a bacterium
    * Uses smooth animation by updating target radius
    */
   public grow(amount: number = 1.2): void {
     this.targetRadius += amount;
-    // Ensure blob doesn't grow too large (optional cap)
+    // Ensure zoa doesn't grow too large (optional cap)
     // this.targetRadius = Math.min(this.targetRadius, 50);
   }
 
@@ -121,12 +121,12 @@ export class Blob {
   }
 
   /**
-   * Calculate speed multiplier based on distance in blob widths
-   * 1 blob width = slower (0.5x), 5+ blob widths = faster (1.5x)
+   * Calculate speed multiplier based on distance in zoa widths
+   * 1 zoa width = slower (0.5x), 5+ zoa widths = faster (1.5x)
    */
   private calculateSpeedMultiplier(distance: number): number {
-    const blobWidth = this.radius * 2;
-    const distanceInWidths = distance / blobWidth;
+    const zoaWidth = this.radius * 2;
+    const distanceInWidths = distance / zoaWidth;
     
     // Scale from 0.5x at 1 width to 1.5x at 5+ widths
     // Use smooth curve: 0.5 + (distanceInWidths - 1) / 4 * 1.0
@@ -141,12 +141,12 @@ export class Blob {
    * Longer distances = slower deceleration (longer time)
    */
   private calculateDecelerationTime(distance: number): number {
-    const blobWidth = this.radius * 2;
-    const distanceInWidths = distance / blobWidth;
+    const zoaWidth = this.radius * 2;
+    const distanceInWidths = distance / zoaWidth;
     
     // Scale deceleration time: shorter for short distances, longer for long distances
-    // At 1 blob width: 0.3x deceleration time (faster deceleration)
-    // At 5+ blob widths: 1.0x deceleration time (normal deceleration)
+    // At 1 zoa width: 0.3x deceleration time (faster deceleration)
+    // At 5+ zoa widths: 1.0x deceleration time (normal deceleration)
     // Use smooth curve: 0.3 + (distanceInWidths - 1) / 4 * 0.7
     // Clamp between 0.3 and 1.0
     const timeMultiplier = Math.max(0.3, Math.min(1.0, 0.3 + (distanceInWidths - 1) / 4 * 0.7));
@@ -203,7 +203,7 @@ export class Blob {
   }
 
   public setTarget(x: number, y: number): void {
-    // Calculate direction from blob to click point
+    // Calculate direction from zoa to click point
     const dx = x - this.x;
     const dy = y - this.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
@@ -213,7 +213,7 @@ export class Blob {
       this.targetX = x;
       this.targetY = y;
       
-      // Calculate speed multiplier based on distance in blob widths
+      // Calculate speed multiplier based on distance in zoa widths
       const speedMultiplier = this.calculateSpeedMultiplier(distance);
       this.maxSpeed = this.baseMaxSpeed * speedMultiplier;
       // Scale minSpeed proportionally
@@ -448,10 +448,10 @@ export class Blob {
           
           // Factor in distance: longer distances need tighter alignment
           // Small angle errors compound over distance
-          const blobWidth = this.radius * 2;
-          const distanceInWidths = distanceToTarget / blobWidth;
+          const zoaWidth = this.radius * 2;
+          const distanceInWidths = distanceToTarget / zoaWidth;
           // For longer distances, we need proportionally tighter alignment
-          const distanceFactor = Math.min(1.0, distanceInWidths / 10); // Scale up to 10 blob widths
+          const distanceFactor = Math.min(1.0, distanceInWidths / 10); // Scale up to 10 zoa widths
           
           // For wider turns, use turn radius, speed, AND distance to determine required precision
           if (this.initialTurnAngle > Math.PI / 2 && distanceToTarget > 0) {
@@ -471,7 +471,7 @@ export class Blob {
             const speedMultiplier = 1.0 - (speedFactor * 0.4); // 1.0 at speed 0, 0.6 at maxSpeed, 0.2 at 2x maxSpeed
             
             // Apply distance factor: longer distances need tighter alignment
-            // At 10+ blob widths, reduce threshold by additional 40%
+            // At 10+ zoa widths, reduce threshold by additional 40%
             const distanceMultiplier = 1.0 - (distanceFactor * 0.4);
             
             const maxAngleError = baseAngleError * speedMultiplier * distanceMultiplier;
@@ -988,9 +988,9 @@ export class Blob {
   }
 
   /**
-   * Check if a point is inside the blob shape using ray casting algorithm
+   * Check if a point is inside the zoa shape using ray casting algorithm
    */
-  private isPointInsideBlob(x: number, y: number, points: { x: number; y: number }[]): boolean {
+  private isPointInsideZoa(x: number, y: number, points: { x: number; y: number }[]): boolean {
     let inside = false;
     for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
       const xi = points[i].x;
@@ -1005,9 +1005,9 @@ export class Blob {
   }
 
   /**
-   * Draw blob shape from points
+   * Draw zoa shape from points
    */
-  private drawBlobShape(ctx: CanvasRenderingContext2D, points: { x: number; y: number }[]): void {
+  private drawZoaShape(ctx: CanvasRenderingContext2D, points: { x: number; y: number }[]): void {
     ctx.beginPath();
     
     // Use quadratic curves for smooth organic shape
@@ -1071,7 +1071,7 @@ export class Blob {
     // Draw outer shape with lightest color first
     const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
     
-    this.drawBlobShape(ctx, points);
+    this.drawZoaShape(ctx, points);
     ctx.fillStyle = outerColor;
     ctx.fill();
     
@@ -1092,7 +1092,7 @@ export class Blob {
       currentPoints = this.generateInsetPoints(currentPoints, layerInset);
       
       // Draw inset layer
-      this.drawBlobShape(ctx, currentPoints);
+      this.drawZoaShape(ctx, currentPoints);
       ctx.fillStyle = color;
       ctx.fill();
     }
@@ -1100,7 +1100,7 @@ export class Blob {
     // Draw static dots inside blob (positioned relative to blob center)
     // Use clipping to keep dots within blob shape
     ctx.save();
-    this.drawBlobShape(ctx, points);
+    this.drawZoaShape(ctx, points);
     ctx.clip();
     
     // Dot color: same as border and hairs
@@ -1144,7 +1144,7 @@ export class Blob {
       }
       
       // Also ensure dot stays inside blob shape
-      if (!this.isPointInsideBlob(dotX, dotY, points)) {
+      if (!this.isPointInsideZoa(dotX, dotY, points)) {
         // Move dot towards blob center until it's inside
         const dotDx = dotX - this.x;
         const dotDy = dotY - this.y;
@@ -1155,7 +1155,7 @@ export class Blob {
             const testX = this.x + dotDx * (1 - step);
             const testY = this.y + dotDy * (1 - step);
             const testDistance = Math.sqrt((testX - this.x) ** 2 + (testY - this.y) ** 2);
-            if (this.isPointInsideBlob(testX, testY, points) && testDistance <= maxDotDistance) {
+            if (this.isPointInsideZoa(testX, testY, points) && testDistance <= maxDotDistance) {
               dotX = testX;
               dotY = testY;
               // Update normalized coordinates
@@ -1175,32 +1175,32 @@ export class Blob {
     ctx.restore();
     
     // Draw border with teal tone
-    this.drawBlobShape(ctx, points);
+    this.drawZoaShape(ctx, points);
     ctx.strokeStyle = '#488898'; // Muted teal border
     ctx.lineWidth = 2.25;
     ctx.stroke();
 
-    // Draw hairs around the blob perimeter
+    // Draw hairs around the zoa perimeter
     this.drawHairs(ctx, points, []);
   }
 
   /**
-   * Check if a creature is being grabbed by at least 2 hairs
+   * Check if a bacterium is being grabbed by at least 2 hairs
    */
-  public isCreatureGrabbed(creature: any): boolean {
-    const grabStates = this.hairGrabStates.get(creature);
+  public isBacteriumGrabbed(bacterium: any): boolean {
+    const grabStates = this.hairGrabStates.get(bacterium);
     return grabStates !== undefined && grabStates.length >= 2;
   }
 
   /**
-   * Update grab states for creatures near hairs
+   * Update grab states for bacteria near hairs
    */
-  private updateGrabStates(blobPoints: { x: number; y: number }[], smallBlobs: Array<any>, hairLength: number, hairSpacing: number, grabRadius: number): void {
+  private updateGrabStates(zoaPoints: { x: number; y: number }[], bacteria: Array<any>, hairLength: number, hairSpacing: number, grabRadius: number): void {
     // Calculate total perimeter length
     let totalPerimeter = 0;
-    for (let i = 0; i < blobPoints.length; i++) {
-      const p1 = blobPoints[i];
-      const p2 = blobPoints[(i + 1) % blobPoints.length];
+    for (let i = 0; i < zoaPoints.length; i++) {
+      const p1 = zoaPoints[i];
+      const p2 = zoaPoints[(i + 1) % zoaPoints.length];
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       totalPerimeter += Math.sqrt(dx * dx + dy * dy);
@@ -1208,13 +1208,13 @@ export class Blob {
     
     // Calculate number of hairs based on spacing
     const numHairs = Math.floor(totalPerimeter / hairSpacing);
-    const maxHairsPerCreature = 2;
+    const maxHairsPerBacterium = 2;
     
-    // Clear old grab states for creatures that are gone
-    const activeCreatures = new Set(smallBlobs.filter(c => !c.shouldRemove()));
-    for (const [creature] of this.hairGrabStates.entries()) {
-      if (!activeCreatures.has(creature)) {
-        this.hairGrabStates.delete(creature);
+    // Clear old grab states for bacteria that are gone
+    const activeBacteria = new Set(bacteria.filter(c => !c.shouldRemove()));
+    for (const [bacterium] of this.hairGrabStates.entries()) {
+      if (!activeBacteria.has(bacterium)) {
+        this.hairGrabStates.delete(bacterium);
       }
     }
     
@@ -1223,9 +1223,9 @@ export class Blob {
     let currentDistance = 0;
     let hairIndex = 0;
     
-    for (let i = 0; i < blobPoints.length && hairIndex < numHairs; i++) {
-      const p1 = blobPoints[i];
-      const p2 = blobPoints[(i + 1) % blobPoints.length];
+    for (let i = 0; i < zoaPoints.length && hairIndex < numHairs; i++) {
+      const p1 = zoaPoints[i];
+      const p2 = zoaPoints[(i + 1) % zoaPoints.length];
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       const segmentLength = Math.sqrt(dx * dx + dy * dy);
@@ -1250,38 +1250,38 @@ export class Blob {
       currentDistance -= segmentLength;
     }
     
-    // Assign hairs to creatures
-    for (const creature of smallBlobs) {
-      if (creature.shouldRemove()) continue;
+    // Assign hairs to bacteria
+    for (const bacterium of bacteria) {
+      if (bacterium.shouldRemove()) continue;
       
-      const creatureX = creature.getX();
-      const creatureY = creature.getY();
-      const creatureRadius = creature.getRadius();
+      const bacteriumX = bacterium.getX();
+      const bacteriumY = bacterium.getY();
+      const bacteriumRadius = bacterium.getRadius();
       
-      // Find distances from all hairs to this creature
+      // Find distances from all hairs to this bacterium
       const hairDistances: Array<{ hair: typeof hairPositions[0]; distance: number }> = [];
       
       for (const hair of hairPositions) {
-        const dxToCreature = creatureX - hair.baseX;
-        const dyToCreature = creatureY - hair.baseY;
-        const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
+        const dxToBacterium = bacteriumX - hair.baseX;
+        const dyToBacterium = bacteriumY - hair.baseY;
+        const distToBacterium = Math.sqrt(dxToBacterium * dxToBacterium + dyToBacterium * dyToBacterium);
         
-        if (distToCreature < grabRadius + creatureRadius) {
-          hairDistances.push({ hair, distance: distToCreature });
+        if (distToBacterium < grabRadius + bacteriumRadius) {
+          hairDistances.push({ hair, distance: distToBacterium });
         }
       }
       
       // Sort by distance and take closest 2
       hairDistances.sort((a, b) => a.distance - b.distance);
-      const assignedHairs = hairDistances.slice(0, maxHairsPerCreature);
+      const assignedHairs = hairDistances.slice(0, maxHairsPerBacterium);
       
       // Update grab states for assigned hairs
       if (assignedHairs.length > 0) {
-        if (!this.hairGrabStates.has(creature)) {
-          this.hairGrabStates.set(creature, []);
+        if (!this.hairGrabStates.has(bacterium)) {
+          this.hairGrabStates.set(bacterium, []);
         }
         
-        const grabStates = this.hairGrabStates.get(creature)!;
+        const grabStates = this.hairGrabStates.get(bacterium)!;
         const assignedIndices = new Set(assignedHairs.map(ah => ah.hair.index));
         
         // Remove hairs no longer assigned
@@ -1294,8 +1294,8 @@ export class Blob {
         // Add or update assigned hairs
         for (const assigned of assignedHairs) {
           const existingState = grabStates.find(s => s.hairIndex === assigned.hair.index);
-          const targetX = creatureX;
-          const targetY = creatureY;
+          const targetX = bacteriumX;
+          const targetY = bacteriumY;
           
           if (existingState) {
             // Update target smoothly
@@ -1320,13 +1320,13 @@ export class Blob {
         }
       } else {
         // No hairs assigned, remove grab state
-        this.hairGrabStates.delete(creature);
+        this.hairGrabStates.delete(bacterium);
       }
     }
   }
 
-  public applyHairPullForces(smallBlobs: Array<any>): void {
-    // Generate blob shape points to check hair positions
+  public applyHairPullForces(bacteria: Array<any>): void {
+    // Generate zoa shape points to check hair positions
     const points: { x: number; y: number }[] = [];
     
     for (let i = 0; i < this.numPoints; i++) {
@@ -1346,10 +1346,10 @@ export class Blob {
     const grabRadius = hairLength * 2.5; // Detection radius
     
     // Update grab states here so they're available before rendering
-    this.updateGrabStates(points, smallBlobs, hairLength, hairSpacing, grabRadius);
+    this.updateGrabStates(points, bacteria, hairLength, hairSpacing, grabRadius);
     
     // Apply pull forces based on grab states
-    const creaturePulls = new Map<any, { x: number; y: number; strength: number }>();
+    const bacteriumPulls = new Map<any, { x: number; y: number; strength: number }>();
     
     // Calculate total perimeter length
     let totalPerimeter = 0;
@@ -1378,37 +1378,37 @@ export class Blob {
         const baseX = p1.x + dx * t;
         const baseY = p1.y + dy * t;
         
-        // Check for nearby creatures
-        for (const creature of smallBlobs) {
-          if (creature.shouldRemove()) continue;
+        // Check for nearby bacteria
+        for (const bacterium of bacteria) {
+          if (bacterium.shouldRemove()) continue;
           
-          const creatureX = creature.getX();
-          const creatureY = creature.getY();
-          const creatureRadius = creature.getRadius();
+          const bacteriumX = bacterium.getX();
+          const bacteriumY = bacterium.getY();
+          const bacteriumRadius = bacterium.getRadius();
           
-          const dxToCreature = creatureX - baseX;
-          const dyToCreature = creatureY - baseY;
-          const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
+          const dxToBacterium = bacteriumX - baseX;
+          const dyToBacterium = bacteriumY - baseY;
+          const distToBacterium = Math.sqrt(dxToBacterium * dxToBacterium + dyToBacterium * dyToBacterium);
           
-          if (distToCreature < grabRadius + creatureRadius && distToCreature > 0) {
-            // Calculate pull direction (toward blob center)
-            const pullDirX = (this.x - creatureX);
-            const pullDirY = (this.y - creatureY);
+          if (distToBacterium < grabRadius + bacteriumRadius && distToBacterium > 0) {
+            // Calculate pull direction (toward zoa center)
+            const pullDirX = (this.x - bacteriumX);
+            const pullDirY = (this.y - bacteriumY);
             const pullDist = Math.sqrt(pullDirX * pullDirX + pullDirY * pullDirY);
             
             if (pullDist > 0) {
               const normalizedPullX = pullDirX / pullDist;
               const normalizedPullY = pullDirY / pullDist;
               
-              // Pull strength increases as creature gets closer to hairs
-              const maxGrabDist = grabRadius + creatureRadius;
-              const grabDistFactor = 1.0 - (distToCreature / maxGrabDist);
+              // Pull strength increases as bacterium gets closer to hairs
+              const maxGrabDist = grabRadius + bacteriumRadius;
+              const grabDistFactor = 1.0 - (distToBacterium / maxGrabDist);
               
               // Accumulate pull forces
-              if (!creaturePulls.has(creature)) {
-                creaturePulls.set(creature, { x: 0, y: 0, strength: 0 });
+              if (!bacteriumPulls.has(bacterium)) {
+                bacteriumPulls.set(bacterium, { x: 0, y: 0, strength: 0 });
               }
-              const pull = creaturePulls.get(creature)!;
+              const pull = bacteriumPulls.get(bacterium)!;
               pull.x += normalizedPullX * grabDistFactor;
               pull.y += normalizedPullY * grabDistFactor;
               pull.strength = Math.max(pull.strength, grabDistFactor);
@@ -1423,21 +1423,21 @@ export class Blob {
       currentDistance -= segmentLength;
     }
     
-    // Apply pull forces to creatures
-    for (const [creature, pull] of creaturePulls.entries()) {
+    // Apply pull forces to bacteria
+    for (const [bacterium, pull] of bacteriumPulls.entries()) {
       if (pull.strength > 0.1) { // Only pull if significant grab strength
         // Normalize accumulated pull direction
         const pullMag = Math.sqrt(pull.x * pull.x + pull.y * pull.y);
         if (pullMag > 0) {
           const normalizedX = pull.x / pullMag;
           const normalizedY = pull.y / pullMag;
-          creature.applyPullForce(normalizedX, normalizedY);
+          bacterium.applyPullForce(normalizedX, normalizedY);
         }
       }
     }
   }
 
-  public renderWithCreatures(ctx: CanvasRenderingContext2D, smallBlobs: Array<any>): void {
+  public renderWithBacteria(ctx: CanvasRenderingContext2D, bacteria: Array<any>): void {
     // Generate amoeba shape points
     const points: { x: number; y: number }[] = [];
     
@@ -1477,7 +1477,7 @@ export class Blob {
     // Draw outer shape with lightest color first
     const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
     
-    this.drawBlobShape(ctx, points);
+    this.drawZoaShape(ctx, points);
     ctx.fillStyle = outerColor;
     ctx.fill();
     
@@ -1498,7 +1498,7 @@ export class Blob {
       currentPoints = this.generateInsetPoints(currentPoints, layerInset);
       
       // Draw inset layer
-      this.drawBlobShape(ctx, currentPoints);
+      this.drawZoaShape(ctx, currentPoints);
       ctx.fillStyle = color;
       ctx.fill();
     }
@@ -1506,7 +1506,7 @@ export class Blob {
     // Draw static dots inside blob (positioned relative to blob center)
     // Use clipping to keep dots within blob shape
     ctx.save();
-    this.drawBlobShape(ctx, points);
+    this.drawZoaShape(ctx, points);
     ctx.clip();
     
     // Dot color: same as border and hairs
@@ -1550,7 +1550,7 @@ export class Blob {
       }
       
       // Also ensure dot stays inside blob shape
-      if (!this.isPointInsideBlob(dotX, dotY, points)) {
+      if (!this.isPointInsideZoa(dotX, dotY, points)) {
         // Move dot towards blob center until it's inside
         const dotDx = dotX - this.x;
         const dotDy = dotY - this.y;
@@ -1561,7 +1561,7 @@ export class Blob {
             const testX = this.x + dotDx * (1 - step);
             const testY = this.y + dotDy * (1 - step);
             const testDistance = Math.sqrt((testX - this.x) ** 2 + (testY - this.y) ** 2);
-            if (this.isPointInsideBlob(testX, testY, points) && testDistance <= maxDotDistance) {
+            if (this.isPointInsideZoa(testX, testY, points) && testDistance <= maxDotDistance) {
               dotX = testX;
               dotY = testY;
               // Update normalized coordinates
@@ -1581,19 +1581,19 @@ export class Blob {
     ctx.restore();
     
     // Draw border with teal tone
-    this.drawBlobShape(ctx, points);
+    this.drawZoaShape(ctx, points);
     ctx.strokeStyle = '#488898'; // Muted teal border
     ctx.lineWidth = 2.25;
     ctx.stroke();
 
-    // Draw hairs around the blob perimeter with creature interaction
-    this.drawHairs(ctx, points, smallBlobs);
+    // Draw hairs around the zoa perimeter with bacterium interaction
+    this.drawHairs(ctx, points, bacteria);
   }
 
   /**
-   * Draw wiggling hairs around the blob perimeter with creature grabbing
+   * Draw wiggling hairs around the zoa perimeter with bacterium grabbing
    */
-  private drawHairs(ctx: CanvasRenderingContext2D, blobPoints: { x: number; y: number }[], smallBlobs: Array<any>): void {
+  private drawHairs(ctx: CanvasRenderingContext2D, zoaPoints: { x: number; y: number }[], bacteria: Array<any>): void {
     const hairLength = 13; // Increased from 9px to reach further
     const hairSpacing = 10; // Spaced 10px apart
     const hairColor = '#488898'; // Muted teal, matching border
@@ -1603,9 +1603,9 @@ export class Blob {
     
     // Calculate total perimeter length
     let totalPerimeter = 0;
-    for (let i = 0; i < blobPoints.length; i++) {
-      const p1 = blobPoints[i];
-      const p2 = blobPoints[(i + 1) % blobPoints.length];
+    for (let i = 0; i < zoaPoints.length; i++) {
+      const p1 = zoaPoints[i];
+      const p2 = zoaPoints[(i + 1) % zoaPoints.length];
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       totalPerimeter += Math.sqrt(dx * dx + dy * dy);
@@ -1618,15 +1618,15 @@ export class Blob {
     const grabRadius = hairLength * 2.5;
     
     // Update grab states (already done in applyHairPullForces, but do it again in case rendering happens first)
-    this.updateGrabStates(blobPoints, smallBlobs, hairLength, hairSpacing, grabRadius);
+    this.updateGrabStates(zoaPoints, bacteria, hairLength, hairSpacing, grabRadius);
     
     // Draw hairs with smooth interpolation
     let currentDistance = 0;
     let hairIndex = 0;
     
-    for (let i = 0; i < blobPoints.length && hairIndex < numHairs; i++) {
-      const p1 = blobPoints[i];
-      const p2 = blobPoints[(i + 1) % blobPoints.length];
+    for (let i = 0; i < zoaPoints.length && hairIndex < numHairs; i++) {
+      const p1 = zoaPoints[i];
+      const p2 = zoaPoints[(i + 1) % zoaPoints.length];
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       const segmentLength = Math.sqrt(dx * dx + dy * dy);
@@ -1638,14 +1638,14 @@ export class Blob {
         const baseX = p1.x + dx * t;
         const baseY = p1.y + dy * t;
         
-        // Calculate direction from blob center to this point (outward direction)
+        // Calculate direction from zoa center to this point (outward direction)
         const centerDx = baseX - this.x;
         const centerDy = baseY - this.y;
         const centerDist = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
         const outwardX = centerDx / centerDist;
         const outwardY = centerDy / centerDist;
         
-        // Check if this hair is assigned to grab a creature
+        // Check if this hair is assigned to grab a bacterium
         let grabX = 0;
         let grabY = 0;
         let grabStrength = 0;
@@ -1671,20 +1671,20 @@ export class Blob {
               grabY = dyToTarget;
               grabStrength = Math.min(1.0, distToTarget / (hairLength * 1.3)); // Only extend 30% longer (was 1.5)
             }
-            break; // Only one creature per hair
+            break; // Only one bacterium per hair
           }
         }
         
-        // Calculate blob's movement direction and speed
-        const blobSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        // Calculate zoa's movement direction and speed
+        const zoaSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
         let leanX = 0;
         let leanY = 0;
         
-        // If blob is moving and not grabbing, calculate a subtle lean
-        if (blobSpeed > 0.001 && !isGrabbing) {
+        // If zoa is moving and not grabbing, calculate a subtle lean
+        if (zoaSpeed > 0.001 && !isGrabbing) {
           // Normalize velocity to get direction
-          const moveDirX = this.vx / blobSpeed;
-          const moveDirY = this.vy / blobSpeed;
+          const moveDirX = this.vx / zoaSpeed;
+          const moveDirY = this.vy / zoaSpeed;
           
           // Calculate angle between outward direction and movement direction
           const dotProduct = outwardX * moveDirX + outwardY * moveDirY;
@@ -1698,7 +1698,7 @@ export class Blob {
             
             // Lean amount scales with speed, but much more subtle
             const maxLeanAmount = 1.25; // Reduced to 50% of previous value (was 2.5)
-            const speedFactor = Math.min(blobSpeed / this.maxSpeed, 1.0); // 0 to 1
+            const speedFactor = Math.min(zoaSpeed / this.maxSpeed, 1.0); // 0 to 1
             // Scale by how much this hair is trailing (stronger effect for trailing hairs)
             const trailingFactor = Math.abs(dotProduct); // 0 to 1
             const leanAmount = speedFactor * maxLeanAmount * trailingFactor;
@@ -1718,23 +1718,23 @@ export class Blob {
         const wigglePerpY = outwardX;
         
         // Calculate target hair end position
-        // When grabbing: extend toward creature, otherwise: extend outward with wiggle and lean
-        // IMPORTANT: Always ensure hair extends outward, never inward over blob body
+        // When grabbing: extend toward bacterium, otherwise: extend outward with wiggle and lean
+        // IMPORTANT: Always ensure hair extends outward, never inward over zoa body
         let targetHairEndX: number;
         let targetHairEndY: number;
         
         if (isGrabbing && grabStrength > 0.01) {
-          // Grabbing: extend toward creature, but constrain to outward direction
+          // Grabbing: extend toward bacterium, but constrain to outward direction
           const desiredEndX = baseX + grabX + wigglePerpX * wiggle * (1.0 - grabStrength);
           const desiredEndY = baseY + grabY + wigglePerpY * wiggle * (1.0 - grabStrength);
           
-          // Calculate distance from blob center for base and desired end
+          // Calculate distance from zoa center for base and desired end
           const baseDistFromCenter = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
           const desiredDx = desiredEndX - this.x;
           const desiredDy = desiredEndY - this.y;
           const desiredDistFromCenter = Math.sqrt(desiredDx * desiredDx + desiredDy * desiredDy);
           
-          // If desired end would be closer to center (overlapping blob), constrain it
+          // If desired end would be closer to center (overlapping zoa), constrain it
           if (desiredDistFromCenter < baseDistFromCenter) {
             // Constrain to extend outward only - blend grab direction with outward direction
             const blendFactor = 0.5; // How much to blend grab with outward
@@ -1796,7 +1796,7 @@ export class Blob {
         ctx.moveTo(baseX, baseY);
         
         if (isGrabbing && grabStrength > 0.01) {
-          // When grabbing: create a smooth arc/curl toward the target
+          // When grabbing: create a smooth arc/curl toward the bacterium
           // Calculate a control point for the curve to create a natural curl
           const midX = (baseX + hairEndX) / 2;
           const midY = (baseY + hairEndY) / 2;

@@ -1,6 +1,6 @@
-# Blob Game
+# Zoa
 
-A simple browser-based game where you control a blob that moves around the screen by clicking.
+A simple browser-based game where you control a zoa that moves around the screen by clicking.
 
 ## Features
 
@@ -25,7 +25,7 @@ npm run dev
 
 ## Controls
 
-- **Click**: Move the blob to the clicked location
+- **Click**: Move the zoa to the clicked location
 
 ## Building for Production
 
