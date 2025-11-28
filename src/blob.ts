@@ -7,7 +7,7 @@ export class Blob {
   private baseMaxSpeed: number = 0.08; // Base max speed (pixels per millisecond) - slower movement
   private maxSpeed: number = 0.08; // Current max speed (scaled by distance)
   private minSpeed: number = 0.01; // Minimum drift speed - gentle drift
-  private accelerationTime: number = 300; // Quick acceleration phase (ms)
+  private accelerationTime: number = 500; // Acceleration phase (ms) - elongated for smoother acceleration
   private baseDecelerationTime: number = 3500; // Base deceleration time (ms) - scales with distance
   private decelerationTime: number = 3500; // Current deceleration time (scaled by distance)
   private movePhase: 'turning' | 'accelerating' | 'maintaining' | 'decelerating' | 'drifting' = 'drifting';
