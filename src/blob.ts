@@ -3,13 +3,15 @@ export class Blob {
   private y: number;
   private vx: number = 0;
   private vy: number = 0;
-  private targetX: number | null = null;
-  private targetY: number | null = null;
   private radius: number = 30;
-  private maxSpeed: number = 0.4; // pixels per millisecond (increased for faster movement)
-  private minSpeed: number = 0.008; // Minimum speed - never fully stops (slick surface effect)
-  private acceleration: number = 0.0006; // acceleration rate (faster for brief acceleration phase)
-  private deceleration: number = 0.00015; // deceleration rate (slower for longer, smoother deceleration)
+  private maxSpeed: number = 0.15; // pixels per millisecond - slow amoeba movement
+  private minSpeed: number = 0.02; // Minimum drift speed - gentle drift
+  private accelerationTime: number = 300; // Quick acceleration phase (ms)
+  private decelerationTime: number = 3500; // Long, slow deceleration phase (ms)
+  private movePhase: 'accelerating' | 'decelerating' | 'drifting' = 'drifting';
+  private phaseTimer: number = 0;
+  private targetVx: number = 0;
+  private targetVy: number = 0;
   private maxWidth: number;
   private maxHeight: number;
   private morphTime: number = 0; // Time for morphing animation
@@ -29,93 +31,74 @@ export class Blob {
   }
 
   public setTarget(x: number, y: number): void {
-    this.targetX = x;
-    this.targetY = y;
+    // Calculate direction from blob to click point
+    const dx = x - this.x;
+    const dy = y - this.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    
+    if (distance > 0) {
+      // Set target velocity in the direction of the click
+      this.targetVx = (dx / distance) * this.maxSpeed;
+      this.targetVy = (dy / distance) * this.maxSpeed;
+      
+      // Start acceleration phase
+      this.movePhase = 'accelerating';
+      this.phaseTimer = 0;
+    }
   }
 
   public update(deltaTime: number): void {
     // Update morphing animation time
-    this.morphTime += deltaTime * 0.001; // Convert to seconds for smoother animation
+    this.morphTime += deltaTime * 0.001;
     
-    if (this.targetX === null || this.targetY === null) {
-      // No target, decelerate to minimum speed (slick surface - never fully stops)
-      this.decelerateToMinimum(deltaTime);
+    // Update phase timer
+    this.phaseTimer += deltaTime;
+    
+    // Handle movement phases
+    if (this.movePhase === 'accelerating') {
+      // Quick acceleration phase
+      const progress = Math.min(1, this.phaseTimer / this.accelerationTime);
+      // Ease out curve for smooth acceleration
+      const eased = 1 - Math.pow(1 - progress, 3);
+      
+      this.vx = this.targetVx * eased;
+      this.vy = this.targetVy * eased;
+      
+      // Switch to deceleration phase when acceleration is complete
+      if (progress >= 1) {
+        this.movePhase = 'decelerating';
+        this.phaseTimer = 0;
+      }
+    } else if (this.movePhase === 'decelerating') {
+      // Long deceleration phase
+      const progress = Math.min(1, this.phaseTimer / this.decelerationTime);
+      // Ease in curve for smooth deceleration
+      const eased = 1 - progress;
+      
+      // Calculate current speed (from maxSpeed down to minSpeed)
+      const currentSpeed = this.minSpeed + (this.maxSpeed - this.minSpeed) * eased;
+      
+      // Apply speed to velocity direction
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > 0.001) {
+        const dirX = this.vx / speed;
+        const dirY = this.vy / speed;
+        this.vx = dirX * currentSpeed;
+        this.vy = dirY * currentSpeed;
+      }
+      
+      // Switch to drifting phase when deceleration is complete
+      if (progress >= 1) {
+        this.movePhase = 'drifting';
+      }
     } else {
-      // Calculate direction to target
-      const dx = this.targetX - this.x;
-      const dy = this.targetY - this.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-
-      // If very close to target, clear target but continue drifting
-      if (distance < 3) {
-        this.targetX = null;
-        this.targetY = null;
-        // Continue with current velocity - will decelerate to minimum speed
-        this.decelerateToMinimum(deltaTime);
-      } else {
-        // Normalize direction
-        const dirX = dx / distance;
-        const dirY = dy / distance;
-
-        // Calculate appropriate speed based on distance
-        // Speed scales more linearly with distance for more constant relative speed
-        const minDistance = 20; // Below this, use a reasonable minimum speed
-        const maxDistance = 500; // Above this, use max speed
-        
-        // Calculate peak speed based on distance (more linear scaling)
-        let peakSpeed = this.minSpeed;
-        
-        // For very short distances, still use a reasonable speed (not always minimum)
-        if (distance <= minDistance) {
-          // Scale from minimum to a reasonable speed for short distances
-          // Even short distances get decent speed
-          const shortSpeed = this.minSpeed + (this.maxSpeed * 0.4 - this.minSpeed) * (distance / minDistance);
-          peakSpeed = Math.max(this.minSpeed, shortSpeed);
-        } else if (distance >= maxDistance) {
-          peakSpeed = this.maxSpeed;
-        } else {
-          // More linear interpolation for constant relative speed
-          const t = (distance - minDistance) / (maxDistance - minDistance);
-          // Use a more linear curve for more constant speed
-          const linearT = Math.pow(t, 0.6); // More linear for constant relative speed
-          peakSpeed = this.minSpeed + (this.maxSpeed - this.minSpeed) * linearT;
-        }
-
-        // On slick surface: accelerate briefly, then decelerate for most of the journey
-        // Start decelerating later to maintain more constant speed
-        const decelerationStartRatio = 0.5; // Start decelerating at 50% of remaining distance (was 60%)
-        
-        // Calculate desired speed with smooth deceleration curve
-        // The deceleration should feel very gradual and start early
-        let desiredSpeed = peakSpeed;
-        
-        // Always apply deceleration curve based on distance
-        // This creates a smooth, gradual slowdown that starts early
-        const maxDecelDistance = distance * decelerationStartRatio;
-        
-        if (distance < maxDecelDistance) {
-          // Smooth deceleration phase - most of the journey
-          // Use a very smooth quintic ease-out curve for gradual deceleration
-          const decelProgress = distance / maxDecelDistance;
-          
-          // Quintic ease-out for extra smoothness
-          const easeOut = 1 - Math.pow(1 - decelProgress, 5);
-          
-          // Blend from peak speed down to minimum speed smoothly
-          desiredSpeed = this.minSpeed + (peakSpeed - this.minSpeed) * easeOut;
-        } else {
-          // Brief acceleration phase - only at the start
-          // Use the peak speed calculated from distance
-          desiredSpeed = peakSpeed;
-        }
-        
-        // Ensure we don't go below minimum speed
-        if (desiredSpeed < this.minSpeed) {
-          desiredSpeed = this.minSpeed;
-        }
-
-        // Accelerate/decelerate towards target with distance-based speed
-        this.accelerateToSpeed(dirX, dirY, desiredSpeed, deltaTime);
+      // Drifting phase - maintain minimum speed
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > 0.001) {
+        const dirX = this.vx / speed;
+        const dirY = this.vy / speed;
+        this.vx = dirX * this.minSpeed;
+        this.vy = dirY * this.minSpeed;
       }
     }
 
@@ -132,104 +115,38 @@ export class Blob {
     
     // Left wall collision
     if (this.x - this.radius < 0) {
-      this.x = this.radius; // Move blob back inside bounds
-      this.vx = -this.vx; // Reflect x velocity (angle of incidence = angle of reflection)
+      this.x = this.radius;
+      this.vx = -this.vx;
       hitWall = true;
     }
     
     // Right wall collision
     if (this.x + this.radius > this.maxWidth) {
-      this.x = this.maxWidth - this.radius; // Move blob back inside bounds
-      this.vx = -this.vx; // Reflect x velocity
+      this.x = this.maxWidth - this.radius;
+      this.vx = -this.vx;
       hitWall = true;
     }
     
     // Top wall collision
     if (this.y - this.radius < 0) {
-      this.y = this.radius; // Move blob back inside bounds
-      this.vy = -this.vy; // Reflect y velocity
+      this.y = this.radius;
+      this.vy = -this.vy;
       hitWall = true;
     }
     
     // Bottom wall collision
     if (this.y + this.radius > this.maxHeight) {
-      this.y = this.maxHeight - this.radius; // Move blob back inside bounds
-      this.vy = -this.vy; // Reflect y velocity
+      this.y = this.maxHeight - this.radius;
+      this.vy = -this.vy;
       hitWall = true;
     }
     
-    // Clear target when hitting a wall so blob just drifts
+    // Switch to drifting phase when hitting a wall
     if (hitWall) {
-      this.targetX = null;
-      this.targetY = null;
+      this.movePhase = 'drifting';
     }
   }
 
-  private accelerate(dirX: number, dirY: number, deltaTime: number): void {
-    this.accelerateToSpeed(dirX, dirY, this.maxSpeed, deltaTime);
-  }
-
-  private accelerateToSpeed(dirX: number, dirY: number, targetSpeed: number, deltaTime: number): void {
-    // Calculate desired velocity
-    const desiredVx = dirX * targetSpeed;
-    const desiredVy = dirY * targetSpeed;
-
-    // Calculate velocity difference
-    const dvx = desiredVx - this.vx;
-    const dvy = desiredVy - this.vy;
-
-    // Apply smooth acceleration with easing
-    // Use a factor that creates smooth acceleration curve
-    const accelFactor = this.acceleration * deltaTime;
-    const accelX = dvx * Math.min(1, accelFactor);
-    const accelY = dvy * Math.min(1, accelFactor);
-
-    this.vx += accelX;
-    this.vy += accelY;
-
-    // Clamp to target speed
-    const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
-    if (speed > targetSpeed) {
-      this.vx = (this.vx / speed) * targetSpeed;
-      this.vy = (this.vy / speed) * targetSpeed;
-    }
-  }
-
-  private decelerateToMinimum(deltaTime: number): void {
-    const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
-    
-    if (speed > this.minSpeed) {
-      // Apply smooth deceleration with easing, but never below minimum speed
-      // Use a factor that creates smooth deceleration curve
-      const decelFactor = this.deceleration * deltaTime;
-      const newSpeed = Math.max(this.minSpeed, speed * (1 - Math.min(1, decelFactor)));
-      
-      // Maintain direction while reducing speed smoothly
-      if (speed > 0.001) {
-        this.vx = (this.vx / speed) * newSpeed;
-        this.vy = (this.vy / speed) * newSpeed;
-      } else {
-        // If somehow stopped, give it a tiny random drift
-        const angle = Math.random() * Math.PI * 2;
-        this.vx = Math.cos(angle) * this.minSpeed;
-        this.vy = Math.sin(angle) * this.minSpeed;
-      }
-    } else if (speed < this.minSpeed * 0.9) {
-      // If speed dropped too low, gently accelerate to minimum speed
-      // This maintains the slick surface effect
-      if (speed > 0.001) {
-        const dirX = this.vx / speed;
-        const dirY = this.vy / speed;
-        this.vx = dirX * this.minSpeed;
-        this.vy = dirY * this.minSpeed;
-      } else {
-        // Give it a tiny drift if somehow stopped
-        const angle = Math.random() * Math.PI * 2;
-        this.vx = Math.cos(angle) * this.minSpeed;
-        this.vy = Math.sin(angle) * this.minSpeed;
-      }
-    }
-  }
 
   public render(ctx: CanvasRenderingContext2D): void {
     // Generate amoeba shape points
