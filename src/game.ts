@@ -7,6 +7,7 @@ export class Game {
   private blob: Blob;
   private smallBlobs: SmallBlob[] = [];
   private animationFrameId: number | null = null;
+  private score: number = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -88,14 +89,34 @@ export class Game {
 
   private update(deltaTime: number): void {
     this.blob.update(deltaTime);
+    
+    const mainBlobRef = {
+      getX: () => this.blob.getX(),
+      getY: () => this.blob.getY(),
+      getRadius: () => this.blob.getRadius()
+    };
+    
     // Update all small blobs with avoidance information
     for (const smallBlob of this.smallBlobs) {
-      smallBlob.update(deltaTime, this.smallBlobs, {
-        getX: () => this.blob.getX(),
-        getY: () => this.blob.getY(),
-        getRadius: () => this.blob.getRadius()
-      });
+      smallBlob.update(deltaTime, this.smallBlobs, mainBlobRef);
+      
+      // Check for collisions with main blob
+      if (!smallBlob.shouldRemove() && smallBlob.isCollidingWith(mainBlobRef)) {
+        // Calculate score based on creature size on a scale of 1-10
+        // Creatures range from 3px (smallest) to 9px (largest) radius
+        // Map radius 3-9 to score 1-10: score = 1.5 * radius - 3.5
+        const radius = smallBlob.getRadius();
+        const points = Math.round(1.5 * radius - 3.5);
+        const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
+        this.score += clampedPoints;
+        
+        // Start fade-out
+        smallBlob.startFadeOut();
+      }
     }
+    
+    // Remove faded-out creatures
+    this.smallBlobs = this.smallBlobs.filter(blob => !blob.shouldRemove());
   }
 
   private render(): void {
@@ -117,6 +138,15 @@ export class Game {
     
     // Draw blob
     this.blob.render(this.ctx);
+    
+    // Draw score in upper-right corner
+    this.ctx.save();
+    this.ctx.fillStyle = '#ffffff';
+    this.ctx.font = '300 18px Arial'; // Weight 300, 3/4 of 24px = 18px
+    this.ctx.textAlign = 'right';
+    this.ctx.textBaseline = 'top';
+    this.ctx.fillText(`Score: ${this.score}`, this.canvas.width - 20, 20);
+    this.ctx.restore();
   }
 
   private gameLoop = (timestamp: number): void => {

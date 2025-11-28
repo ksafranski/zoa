@@ -12,6 +12,11 @@ export class SmallBlob {
   private morphAmplitude: number; // Scaled by radius
   private directionChangeTimer: number = 0;
   private directionChangeInterval: number = 2000 + Math.random() * 3000; // Change direction every 2-5 seconds
+  private fadeOutTimer: number = 0; // Timer for fade-out animation
+  private isFadingOut: boolean = false;
+  private baseSpeed: number; // Store original speed
+  private hasBeenCaught: boolean = false; // Track if already caught to prevent multiple scoring
+  private currentSpeed: number; // Current speed (can be boosted when avoiding)
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number, mainBlobRadius: number) {
     this.x = x;
@@ -28,11 +33,13 @@ export class SmallBlob {
     
     // Speed: base speed relative to size (larger = faster)
     // Base speed is slightly faster than blob's drift speed (0.008)
-    // Scale from 0.01 (smallest) to 0.015 (largest)
+    // Scale from 0.01 (smallest) to 0.015 (largest) - same as original idle speeds
     const baseSpeed = 0.01;
     const speedRange = 0.005;
     const sizeFactor = (this.radius - mainBlobRadius * 0.1) / (mainBlobRadius * 0.2); // 0 to 1
-    this.speed = baseSpeed + speedRange * sizeFactor;
+    this.baseSpeed = baseSpeed + speedRange * sizeFactor;
+    this.currentSpeed = this.baseSpeed;
+    this.speed = this.currentSpeed;
     
     // Initialize random direction
     const angle = Math.random() * Math.PI * 2;
@@ -57,19 +64,53 @@ export class SmallBlob {
     return this.radius;
   }
 
+  public isCollidingWith(mainBlob: { getX: () => number; getY: () => number; getRadius: () => number }): boolean {
+    if (this.hasBeenCaught) return false; // Already caught, don't detect collision again
+    const dx = mainBlob.getX() - this.x;
+    const dy = mainBlob.getY() - this.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    const combinedRadius = this.radius + mainBlob.getRadius();
+    return distance < combinedRadius;
+  }
+
+  public startFadeOut(): void {
+    this.hasBeenCaught = true; // Mark as caught to prevent multiple scoring
+    this.isFadingOut = true;
+    this.fadeOutTimer = 0;
+  }
+
+  public getFadeOutProgress(): number {
+    if (!this.isFadingOut) return 1.0;
+    const fadeDuration = 500; // 500ms fade out
+    return Math.max(0, 1.0 - (this.fadeOutTimer / fadeDuration));
+  }
+
+  public shouldRemove(): boolean {
+    return this.isFadingOut && this.fadeOutTimer >= 500; // Remove after fade completes
+  }
+
   public update(deltaTime: number, otherSmallBlobs: SmallBlob[], mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
+    // Don't update if fading out
+    if (this.isFadingOut) {
+      this.fadeOutTimer += deltaTime;
+      return;
+    }
+
     // Update morphing animation time
     this.morphTime += deltaTime * 0.001;
     
     // Check for nearby entities to avoid
-    const avoidanceRadius = this.radius * 4; // Detection radius for avoidance
+    const avoidanceRadius = this.radius * 4; // Detection radius for other small blobs
+    const mainBlobAvoidanceRadius = 50; // 50px threshold for main blob
+    const blobMaxSpeed = 0.06; // Blob's max speed
+    const maxAvoidanceSpeed = blobMaxSpeed * 2; // 2x blob's max speed (0.12)
     let avoidanceX = 0;
     let avoidanceY = 0;
     let hasAvoidance = false;
     
     // Avoid other small blobs
     for (const other of otherSmallBlobs) {
-      if (other === this) continue; // Skip self
+      if (other === this || other.isFadingOut) continue; // Skip self and fading out blobs
       
       const dx = other.getX() - this.x;
       const dy = other.getY() - this.y;
@@ -85,19 +126,33 @@ export class SmallBlob {
       }
     }
     
-    // Avoid main blob
+    // Avoid main blob (50px threshold) with dynamic speed boost
     if (mainBlob) {
       const dx = mainBlob.getX() - this.x;
       const dy = mainBlob.getY() - this.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
-      // If too close, add avoidance vector
-      if (distance < avoidanceRadius && distance > 0) {
-        const avoidanceStrength = (avoidanceRadius - distance) / avoidanceRadius;
+      // If within 50px, activate avoidance and speed boost based on proximity
+      if (distance < mainBlobAvoidanceRadius && distance > 0) {
+        const avoidanceStrength = (mainBlobAvoidanceRadius - distance) / mainBlobAvoidanceRadius;
         avoidanceX -= (dx / distance) * avoidanceStrength;
         avoidanceY -= (dy / distance) * avoidanceStrength;
         hasAvoidance = true;
+        
+        // Speed scales with proximity: closer = faster, up to 2x blob max speed
+        // When at 50px: base speed, when very close: maxAvoidanceSpeed (0.12)
+        const proximityFactor = 1.0 - (distance / mainBlobAvoidanceRadius); // 0 at 50px, 1 at 0px
+        this.currentSpeed = this.baseSpeed + (maxAvoidanceSpeed - this.baseSpeed) * proximityFactor;
+        this.speed = this.currentSpeed;
+      } else {
+        // Not avoiding blob, return to base speed
+        this.currentSpeed = this.baseSpeed;
+        this.speed = this.currentSpeed;
       }
+    } else {
+      // No main blob, return to base speed
+      this.currentSpeed = this.baseSpeed;
+      this.speed = this.currentSpeed;
     }
     
     // Update direction change timer
@@ -231,9 +286,10 @@ export class SmallBlob {
   }
 
   public render(ctx: CanvasRenderingContext2D): void {
-    // Ensure 100% opacity
+    // Set opacity based on fade-out state
     const savedAlpha = ctx.globalAlpha;
-    ctx.globalAlpha = 1.0;
+    const fadeProgress = this.getFadeOutProgress();
+    ctx.globalAlpha = fadeProgress;
     
     // Generate shape points with morphing
     const points: { x: number; y: number }[] = [];
