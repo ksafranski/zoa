@@ -1039,15 +1039,15 @@ export class Blob {
     const gradientLayers = 10;
     const maxInset = this.radius * 0.25; // Maximum inset distance (thinner)
     
-    // Base color - vibrant teal/turquoise (innermost/darkest)
-    const baseR = parseInt('2A', 16);  // 42
-    const baseG = parseInt('9D', 16);  // 157
-    const baseB = parseInt('B8', 16);  // 184
+    // Base color - deeper teal (innermost/darkest)
+    const baseR = parseInt('38', 16);  // 56
+    const baseG = parseInt('98', 16);  // 152
+    const baseB = parseInt('A8', 16);  // 168
     
-    // Lightest color at edges - bright cyan
-    const lightR = parseInt('7E', 16);  // 126
-    const lightG = parseInt('D4', 16);  // 212
-    const lightB = parseInt('E8', 16);  // 232
+    // Lightest color at edges - softer teal
+    const lightR = parseInt('6A', 16);  // 106
+    const lightG = parseInt('B8', 16);  // 184
+    const lightB = parseInt('C8', 16);  // 200
     
     // Draw outer shape with lightest color first
     const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
@@ -1084,10 +1084,10 @@ export class Blob {
     this.drawBlobShape(ctx, points);
     ctx.clip();
     
-    // Dot color: bright blue-cyan
-    const dotR = parseInt('45', 16);  // 69
-    const dotG = parseInt('B8', 16);  // 184
-    const dotB = parseInt('D0', 16);  // 208
+    // Dot color: same as border and hairs
+    const dotR = parseInt('48', 16);  // 72
+    const dotG = parseInt('88', 16);  // 136
+    const dotB = parseInt('98', 16);  // 152
     const dotColor = `#${dotR.toString(16).padStart(2, '0')}${dotG.toString(16).padStart(2, '0')}${dotB.toString(16).padStart(2, '0')}`;
     
     ctx.fillStyle = dotColor;
@@ -1157,7 +1157,7 @@ export class Blob {
     
     // Draw border with teal tone
     this.drawBlobShape(ctx, points);
-    ctx.strokeStyle = '#3A8CA8'; // Darker teal border for contrast
+    ctx.strokeStyle = '#488898'; // Muted teal border
     ctx.lineWidth = 2.25;
     ctx.stroke();
 
@@ -1301,15 +1301,15 @@ export class Blob {
     const gradientLayers = 10;
     const maxInset = this.radius * 0.25; // Maximum inset distance (thinner)
     
-    // Base color - vibrant teal/turquoise (innermost/darkest)
-    const baseR = parseInt('2A', 16);  // 42
-    const baseG = parseInt('9D', 16);  // 157
-    const baseB = parseInt('B8', 16);  // 184
+    // Base color - deeper teal (innermost/darkest)
+    const baseR = parseInt('38', 16);  // 56
+    const baseG = parseInt('98', 16);  // 152
+    const baseB = parseInt('A8', 16);  // 168
     
-    // Lightest color at edges - bright cyan
-    const lightR = parseInt('7E', 16);  // 126
-    const lightG = parseInt('D4', 16);  // 212
-    const lightB = parseInt('E8', 16);  // 232
+    // Lightest color at edges - softer teal
+    const lightR = parseInt('6A', 16);  // 106
+    const lightG = parseInt('B8', 16);  // 184
+    const lightB = parseInt('C8', 16);  // 200
     
     // Draw outer shape with lightest color first
     const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
@@ -1346,10 +1346,10 @@ export class Blob {
     this.drawBlobShape(ctx, points);
     ctx.clip();
     
-    // Dot color: bright blue-cyan
-    const dotR = parseInt('45', 16);  // 69
-    const dotG = parseInt('B8', 16);  // 184
-    const dotB = parseInt('D0', 16);  // 208
+    // Dot color: same as border and hairs
+    const dotR = parseInt('48', 16);  // 72
+    const dotG = parseInt('88', 16);  // 136
+    const dotB = parseInt('98', 16);  // 152
     const dotColor = `#${dotR.toString(16).padStart(2, '0')}${dotG.toString(16).padStart(2, '0')}${dotB.toString(16).padStart(2, '0')}`;
     
     ctx.fillStyle = dotColor;
@@ -1419,7 +1419,7 @@ export class Blob {
     
     // Draw border with teal tone
     this.drawBlobShape(ctx, points);
-    ctx.strokeStyle = '#3A8CA8'; // Darker teal border for contrast
+    ctx.strokeStyle = '#488898'; // Muted teal border
     ctx.lineWidth = 2.25;
     ctx.stroke();
 
@@ -1433,7 +1433,7 @@ export class Blob {
   private drawHairs(ctx: CanvasRenderingContext2D, blobPoints: { x: number; y: number }[], smallBlobs: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>): void {
     const hairLength = 11; // Extend 11px out (reduced from 15 for shorter hairs)
     const hairSpacing = 10; // Spaced 10px apart
-    const hairColor = '#3A8CA8'; // Darker teal, matching border
+    const hairColor = '#488898'; // Muted teal, matching border
     
     ctx.strokeStyle = hairColor;
     ctx.lineWidth = 1.5;
@@ -1646,7 +1646,7 @@ export class Blob {
             const oppositeDirY = -moveDirY;
             
             // Lean amount scales with speed, but much more subtle
-            const maxLeanAmount = 2.5; // Reduced from 5 for less extreme lean
+            const maxLeanAmount = 1.25; // Reduced to 50% of previous value (was 2.5)
             const speedFactor = Math.min(blobSpeed / this.maxSpeed, 1.0); // 0 to 1
             // Scale by how much this hair is trailing (stronger effect for trailing hairs)
             const trailingFactor = Math.abs(dotProduct); // 0 to 1

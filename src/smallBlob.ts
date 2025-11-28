@@ -8,8 +8,13 @@ export class SmallBlob {
   private maxWidth: number;
   private maxHeight: number;
   private morphTime: number = 0;
-  private numPoints: number = 12; // Fewer points for simpler shape
+  private numPoints: number; // Random number of points for varied shapes
   private morphAmplitude: number; // Scaled by radius
+  private morphSpeed: number; // Random morph speed multiplier
+  private wave1Speed: number; // Random wave 1 speed
+  private wave2Speed: number; // Random wave 2 speed
+  private wave1Frequency: number; // Random wave 1 frequency
+  private wave2Frequency: number; // Random wave 2 frequency
   private directionChangeTimer: number = 0;
   private directionChangeInterval: number = 2000 + Math.random() * 3000; // Change direction every 2-5 seconds
   private fadeOutTimer: number = 0; // Timer for fade-out animation
@@ -37,34 +42,30 @@ export class SmallBlob {
     const sizeRatio = 0.1 + Math.random() * 0.2; // 0.1 to 0.3
     this.radius = mainBlobRadius * sizeRatio;
     
-    // Assign color based on size (sizeRatio 0.1 to 0.3)
-    // Small: 0.1 to 0.167 = light grey-blue
-    // Medium: 0.167 to 0.233 = soft purple
-    // Large: 0.233 to 0.3 = lavender
-    if (sizeRatio < 0.167) {
-      // Small: light grey-blue
-      this.fillR = parseInt('A8', 16);  // 168
-      this.fillG = parseInt('C8', 16);  // 200
-      this.fillB = parseInt('D8', 16);  // 216
-    } else if (sizeRatio < 0.233) {
-      // Medium: greyish soft purple
-      this.fillR = parseInt('C0', 16);  // 192
-      this.fillG = parseInt('B0', 16);  // 176
-      this.fillB = parseInt('D8', 16);  // 216
-    } else {
-      // Large: greyish lavender
-      this.fillR = parseInt('D8', 16);  // 216
-      this.fillG = parseInt('C0', 16);  // 192
-      this.fillB = parseInt('D8', 16);  // 216
-    }
+    // Randomize shape complexity (8-16 points)
+    this.numPoints = 8 + Math.floor(Math.random() * 9); // 8 to 16 points
+    
+    // All creatures are greyish teal
+    this.fillR = parseInt('A0', 16);  // 160
+    this.fillG = parseInt('C8', 16);  // 200
+    this.fillB = parseInt('C8', 16);  // 200
     
     // Calculate border color (darker version)
     this.borderR = Math.max(0, this.fillR - 30);
     this.borderG = Math.max(0, this.fillG - 30);
     this.borderB = Math.max(0, this.fillB - 30);
     
-    // Morph amplitude scales with radius (smaller blobs morph less)
-    this.morphAmplitude = this.radius * 0.15;
+    // Morph amplitude scales with radius - increased for more variation
+    this.morphAmplitude = this.radius * (0.18 + Math.random() * 0.12); // 0.18 to 0.30, randomized per creature
+    
+    // Random morph speed (0.5x to 2.0x speed)
+    this.morphSpeed = 0.5 + Math.random() * 1.5;
+    
+    // Random wave parameters for unique movement patterns
+    this.wave1Speed = 0.4 + Math.random() * 0.4; // 0.4 to 0.8
+    this.wave2Speed = 0.6 + Math.random() * 0.4; // 0.6 to 1.0
+    this.wave1Frequency = 1 + Math.floor(Math.random() * 3); // 1, 2, or 3
+    this.wave2Frequency = 2 + Math.floor(Math.random() * 3); // 2, 3, or 4
     
     // Speed: base speed relative to size (larger = faster)
     // Base speed is slightly faster than blob's drift speed (0.008)
@@ -143,8 +144,8 @@ export class SmallBlob {
       return;
     }
 
-    // Update morphing animation time
-    this.morphTime += deltaTime * 0.001;
+    // Update morphing animation time with random speed
+    this.morphTime += deltaTime * 0.001 * this.morphSpeed;
     
     // Check for nearby entities to avoid
     const avoidanceRadius = this.radius * 4; // Detection radius for other small blobs
@@ -353,9 +354,9 @@ export class SmallBlob {
     for (let i = 0; i < this.numPoints; i++) {
       const angle = (i / this.numPoints) * Math.PI * 2;
       
-      // Use simpler morphing than main blob (fewer waves)
-      const wave1 = Math.sin(this.morphTime * 0.6 + angle * 2) * 0.5;
-      const wave2 = Math.sin(this.morphTime * 0.8 + angle * 3) * 0.3;
+      // Use randomized wave patterns for unique shapes
+      const wave1 = Math.sin(this.morphTime * this.wave1Speed + angle * this.wave1Frequency) * 0.5;
+      const wave2 = Math.sin(this.morphTime * this.wave2Speed + angle * this.wave2Frequency) * 0.3;
       
       // Combine waves for organic variation
       const morphOffset = (wave1 + wave2) * this.morphAmplitude;
