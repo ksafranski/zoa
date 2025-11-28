@@ -3,7 +3,8 @@ export class Blob {
   private y: number;
   private vx: number = 0;
   private vy: number = 0;
-  private radius: number = 30;
+  private radius: number = 25; // Start slightly smaller
+  private targetRadius: number = 25; // Target radius for smooth growth animation
   private baseMaxSpeed: number = 0.06; // Base max speed (pixels per millisecond) - slower movement
   private maxSpeed: number = 0.06; // Current max speed (scaled by distance)
   private minSpeed: number = 0.008; // Minimum drift speed - gentle drift
@@ -99,6 +100,16 @@ export class Blob {
 
   public getRadius(): number {
     return this.radius;
+  }
+
+  /**
+   * Grow the blob slightly when consuming a creature
+   * Uses smooth animation by updating target radius
+   */
+  public grow(amount: number = 1.2): void {
+    this.targetRadius += amount;
+    // Ensure blob doesn't grow too large (optional cap)
+    // this.targetRadius = Math.min(this.targetRadius, 50);
   }
 
   public getX(): number {
@@ -261,6 +272,14 @@ export class Blob {
   public update(deltaTime: number): void {
     // Update morphing animation time
     this.morphTime += deltaTime * 0.001;
+    
+    // Smoothly animate radius growth towards target radius
+    const radiusSmoothingFactor = 0.015; // Smooth growth animation
+    if (Math.abs(this.targetRadius - this.radius) > 0.01) {
+      this.radius += (this.targetRadius - this.radius) * radiusSmoothingFactor;
+    } else {
+      this.radius = this.targetRadius; // Snap to target when very close
+    }
     
     // Smooth hair grab states (update even when not rendering)
     // This ensures smooth movement between frames

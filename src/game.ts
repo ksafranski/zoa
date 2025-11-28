@@ -157,6 +157,9 @@ export class Game {
           const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
           this.score += clampedPoints;
           smallBlob['hasBeenScored'] = true;
+          
+          // Grow the blob slightly when consuming a creature
+          this.blob.grow(1.2);
         }
         
         // Disappear instantly when completely under blob
@@ -179,6 +182,9 @@ export class Game {
           const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
           this.score += clampedPoints;
           inchWorm['hasBeenScored'] = true;
+          
+          // Grow the blob slightly when consuming a creature
+          this.blob.grow(1.2);
         }
         
         // Disappear instantly when completely under blob
