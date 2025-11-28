@@ -16,7 +16,6 @@ export class Blob {
   private targetVy: number = 0;
   private targetX: number | null = null;
   private targetY: number | null = null;
-  private totalDistance: number = 0;
   private maintainingTime: number = 0;
   private initialAccelSpeed: number = 0; // Speed when acceleration phase starts
   private targetDirection: number | null = null; // Target direction angle in radians
@@ -107,6 +106,18 @@ export class Blob {
     this.maxHeight = maxHeight;
   }
 
+  public getRadius(): number {
+    return this.radius;
+  }
+
+  public getX(): number {
+    return this.x;
+  }
+
+  public getY(): number {
+    return this.y;
+  }
+
   /**
    * Calculate speed multiplier based on distance in blob widths
    * 1 blob width = slower (0.5x), 5+ blob widths = faster (1.5x)
@@ -162,100 +173,6 @@ export class Blob {
   }
 
   /**
-   * Calculate turn distance information
-   * Returns an object with forward progress and extra distance traveled during turn
-   * Accounts for changing speed during acceleration for more accurate wide turn calculations
-   */
-  private calculateTurnDistance(currentDirection: number, targetDirection: number, maxSpeed: number): { forwardProgress: number; extraDistance: number } {
-    // Calculate angle difference (normalized to -PI to PI)
-    let angleDiff = targetDirection - currentDirection;
-    while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
-    while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
-    
-    // If no significant turn needed, return zeros
-    if (Math.abs(angleDiff) < 0.01) {
-      return { forwardProgress: 0, extraDistance: 0 };
-    }
-    
-    const totalAngle = Math.abs(angleDiff);
-    
-    // For wider turns, we need to account for the fact that speed increases during acceleration
-    // and turn radius changes. We'll integrate over the turn time.
-    // Estimate turn time by using average speed first
-    const initialSpeed = Math.max(0.001, Math.sqrt(this.vx * this.vx + this.vy * this.vy));
-    const avgSpeedEstimate = (initialSpeed + maxSpeed * 0.75) / 2; // Rough estimate
-    const avgTurnRateEstimate = this.calculateTurnRate(avgSpeedEstimate);
-    const estimatedTurnTime = totalAngle / avgTurnRateEstimate;
-    
-    // If turn time exceeds acceleration time, the turn continues into maintaining phase
-    // For accuracy, we need to account for speed changes during the turn
-    let totalArcDistance = 0;
-    let totalForwardProgress = 0;
-    
-    // Sample the turn at multiple points to account for changing speed
-    const numSamples = Math.max(5, Math.ceil(totalAngle / (Math.PI / 8))); // More samples for wider turns
-    const angleStep = totalAngle / numSamples;
-    
-    for (let i = 0; i < numSamples; i++) {
-      const currentAngle = (i + 0.5) * angleStep; // Sample at midpoint of each step
-      const turnProgress = currentAngle / totalAngle;
-      
-      // Estimate speed at this point in the turn (assuming acceleration)
-      // Speed increases during acceleration phase, then maintains
-      let speedAtThisPoint: number;
-      if (estimatedTurnTime <= this.accelerationTime) {
-        // Turn completes during acceleration
-        const accelProgress = turnProgress; // How far through acceleration we are
-        const eased = 1 - Math.pow(1 - accelProgress, 3); // Ease-out curve
-        speedAtThisPoint = initialSpeed + (maxSpeed * 0.75 - initialSpeed) * eased;
-      } else {
-        // Turn extends into maintaining phase
-        const accelPortion = this.accelerationTime / estimatedTurnTime;
-        if (turnProgress <= accelPortion) {
-          // Still accelerating
-          const accelProgress = turnProgress / accelPortion;
-          const eased = 1 - Math.pow(1 - accelProgress, 3);
-          speedAtThisPoint = initialSpeed + (maxSpeed * 0.75 - initialSpeed) * eased;
-        } else {
-          // Maintaining speed
-          speedAtThisPoint = maxSpeed * 0.75;
-        }
-      }
-      
-      // Calculate turn rate at this speed
-      const turnRateAtSpeed = this.calculateTurnRate(speedAtThisPoint);
-      const turnRadiusAtSpeed = speedAtThisPoint / turnRateAtSpeed;
-      
-      // Distance traveled in this angle step
-      const stepArcDistance = turnRadiusAtSpeed * angleStep;
-      totalArcDistance += stepArcDistance;
-      
-      // Forward progress in this step (component along target direction)
-      // At angle currentAngle from start (0 to totalAngle), we're at direction start + currentAngle
-      // Forward component along target direction is cos(target - current_direction)
-      // Since target = start + totalAngle, forward component = cos(totalAngle - currentAngle)
-      const remainingAngle = totalAngle - currentAngle;
-      // Use cos for forward component, but clamp to avoid negative values for very wide turns
-      const forwardComponent = Math.max(0, Math.cos(remainingAngle));
-      totalForwardProgress += stepArcDistance * forwardComponent;
-    }
-    
-    let forwardProgress = totalForwardProgress;
-    let extraDistance = totalArcDistance - forwardProgress;
-    
-    // For wider turns, add a safety margin to ensure we don't stop short
-    // The wider the turn, the more conservative we need to be
-    if (totalAngle > Math.PI / 2) { // Wider than 90 degrees
-      // Add extra margin: for 180° turns, add ~20% more extra distance
-      // Scale margin from 0% at 90° to 20% at 180°
-      const marginFactor = Math.min(0.2, (totalAngle - Math.PI / 2) / (Math.PI / 2) * 0.2);
-      extraDistance *= (1 + marginFactor);
-    }
-    
-    return { forwardProgress, extraDistance };
-  }
-
-  /**
    * Plan movement phases based on current distance to target
    * Called after turn is mostly complete to plan acceleration/maintaining/deceleration
    */
@@ -290,10 +207,9 @@ export class Blob {
     const distance = Math.sqrt(dx * dx + dy * dy);
     
     if (distance > 0) {
-      // Store target position and total distance
+      // Store target position
       this.targetX = x;
       this.targetY = y;
-      this.totalDistance = distance;
       
       // Calculate speed multiplier based on distance in blob widths
       const speedMultiplier = this.calculateSpeedMultiplier(distance);
@@ -1156,7 +1072,6 @@ export class Blob {
     const baseR = parseInt('72', 16);
     const baseG = parseInt('72', 16);
     const baseB = parseInt('82', 16);
-    const baseColor = `#${baseR.toString(16).padStart(2, '0')}${baseG.toString(16).padStart(2, '0')}${baseB.toString(16).padStart(2, '0')}`;
     
     // Lightest color at edges
     const lightR = parseInt('8a', 16);
