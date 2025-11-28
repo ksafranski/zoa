@@ -50,8 +50,14 @@ export class Game {
   }
 
   private render(): void {
-    // Clear canvas
-    this.ctx.fillStyle = '#1a1a2e';
+    // Clear canvas with gradient
+    const gradient = this.ctx.createLinearGradient(
+      this.canvas.width, 0,  // Start at upper right
+      0, this.canvas.height  // End at lower left
+    );
+    gradient.addColorStop(0, '#b8b8c8');  // Light grey-blue at upper right
+    gradient.addColorStop(1, '#808090');  // Lighter dark grey-blue at lower left
+    this.ctx.fillStyle = gradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
     // Draw blob

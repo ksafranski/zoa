@@ -4,9 +4,9 @@ export class Blob {
   private vx: number = 0;
   private vy: number = 0;
   private radius: number = 30;
-  private baseMaxSpeed: number = 0.08; // Base max speed (pixels per millisecond) - slower movement
-  private maxSpeed: number = 0.08; // Current max speed (scaled by distance)
-  private minSpeed: number = 0.01; // Minimum drift speed - gentle drift
+  private baseMaxSpeed: number = 0.06; // Base max speed (pixels per millisecond) - slower movement
+  private maxSpeed: number = 0.06; // Current max speed (scaled by distance)
+  private minSpeed: number = 0.008; // Minimum drift speed - gentle drift
   private accelerationTime: number = 500; // Acceleration phase (ms) - elongated for smoother acceleration
   private baseDecelerationTime: number = 3500; // Base deceleration time (ms) - scales with distance
   private decelerationTime: number = 3500; // Current deceleration time (scaled by distance)
@@ -29,12 +29,77 @@ export class Blob {
   private morphTime: number = 0; // Time for morphing animation
   private numPoints: number = 16; // Number of points for amoeba shape
   private morphAmplitude: number = 8; // How much the shape can morph (subtle)
+  private nucleusRadius: number = 7; // Radius of the nucleus (smaller)
+  private nucleusMorphAmplitude: number = 3; // Less movement than blob
+  private nucleusNumPoints: number = 12; // Number of points for nucleus shape
+  private nucleusOffsetX: number = 0; // X offset from blob center
+  private nucleusOffsetY: number = 0; // Y offset from blob center
+  private dots: Array<{ relX: number; relY: number; radius: number; baseAngle: number; baseDistance: number }> = []; // Dots inside blob with random movement
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number) {
     this.x = x;
     this.y = y;
     this.maxWidth = maxWidth;
     this.maxHeight = maxHeight;
+    
+    // Initialize nucleus offset (about 20% of radius in a random direction)
+    const offsetDistance = this.radius * 0.2;
+    const offsetAngle = Math.random() * Math.PI * 2;
+    this.nucleusOffsetX = Math.cos(offsetAngle) * offsetDistance;
+    this.nucleusOffsetY = Math.sin(offsetAngle) * offsetDistance;
+    
+    // Initialize dots inside blob (evenly distributed, avoiding gradient edge area)
+    const numDots = 15;
+    const maxAttempts = 200;
+    let attempts = 0;
+    
+    // Keep dots within inner area (avoiding the outer gradient area)
+    // Gradient covers outer 25% (maxInset), so keep dots well within inner area
+    const maxDotDistance = 0.55; // Stay within 55% of radius to add more padding from gradient
+    
+    // Use a grid-based approach with random jitter for uniform distribution
+    const gridSize = Math.ceil(Math.sqrt(numDots));
+    const cellSize = (this.radius * maxDotDistance * 2) / gridSize;
+    
+    for (let i = 0; i < numDots && attempts < maxAttempts; attempts++) {
+      let relX: number, relY: number;
+      
+      if (i < gridSize * gridSize) {
+        // Use grid positions with jitter
+        const gridX = (i % gridSize);
+        const gridY = Math.floor(i / gridSize);
+        const centerX = (gridX + 0.5) * cellSize - this.radius * maxDotDistance;
+        const centerY = (gridY + 0.5) * cellSize - this.radius * maxDotDistance;
+        
+        // Add random jitter within cell
+        relX = centerX + (Math.random() - 0.5) * cellSize * 0.6;
+        relY = centerY + (Math.random() - 0.5) * cellSize * 0.6;
+      } else {
+        // Fill remaining with random positions
+        const angle = Math.random() * Math.PI * 2;
+        const distance = Math.random() * this.radius * maxDotDistance;
+        relX = Math.cos(angle) * distance;
+        relY = Math.sin(angle) * distance;
+      }
+      
+      // Normalize coordinates (store as fraction of radius)
+      const normalizedX = relX / this.radius;
+      const normalizedY = relY / this.radius;
+      
+      // Check if within inner area bounds (avoiding gradient)
+      const distance = Math.sqrt(normalizedX * normalizedX + normalizedY * normalizedY);
+      if (distance <= maxDotDistance) {
+        const angle = Math.atan2(normalizedY, normalizedX);
+        this.dots.push({
+          relX: normalizedX,
+          relY: normalizedY,
+          radius: 1.0 + Math.random() * 0.8, // Smaller size between 1.0 and 1.8
+          baseAngle: angle,
+          baseDistance: distance
+        });
+        i++;
+      }
+    }
   }
 
   public setBounds(maxWidth: number, maxHeight: number): void {
@@ -938,6 +1003,128 @@ export class Blob {
   }
 
 
+  /**
+   * Generate inset points by moving each point inward along its normal vector
+   */
+  private generateInsetPoints(points: { x: number; y: number }[], insetAmount: number): { x: number; y: number }[] {
+    const insetPoints: { x: number; y: number }[] = [];
+    
+    for (let i = 0; i < points.length; i++) {
+      const prev = points[(i - 1 + points.length) % points.length];
+      const curr = points[i];
+      const next = points[(i + 1) % points.length];
+      
+      // Calculate edge vectors
+      const edge1X = curr.x - prev.x;
+      const edge1Y = curr.y - prev.y;
+      const edge2X = next.x - curr.x;
+      const edge2Y = next.y - curr.y;
+      
+      // Normalize edge vectors
+      const len1 = Math.sqrt(edge1X * edge1X + edge1Y * edge1Y);
+      const len2 = Math.sqrt(edge2X * edge2X + edge2Y * edge2Y);
+      
+      if (len1 > 0 && len2 > 0) {
+        const norm1X = -edge1Y / len1; // Perpendicular to edge1 (pointing inward)
+        const norm1Y = edge1X / len1;
+        const norm2X = -edge2Y / len2; // Perpendicular to edge2 (pointing inward)
+        const norm2Y = edge2X / len2;
+        
+        // Average the two normals for smooth inset
+        const avgNormX = (norm1X + norm2X) / 2;
+        const avgNormY = (norm1Y + norm2Y) / 2;
+        const avgNormLen = Math.sqrt(avgNormX * avgNormX + avgNormY * avgNormY);
+        
+        if (avgNormLen > 0) {
+          // Normalize and apply inset
+          const insetX = curr.x + (avgNormX / avgNormLen) * insetAmount;
+          const insetY = curr.y + (avgNormY / avgNormLen) * insetAmount;
+          insetPoints.push({ x: insetX, y: insetY });
+        } else {
+          insetPoints.push({ x: curr.x, y: curr.y });
+        }
+      } else {
+        insetPoints.push({ x: curr.x, y: curr.y });
+      }
+    }
+    
+    return insetPoints;
+  }
+
+  /**
+   * Check if a point is inside the blob shape using ray casting algorithm
+   */
+  private isPointInsideBlob(x: number, y: number, points: { x: number; y: number }[]): boolean {
+    let inside = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const xi = points[i].x;
+      const yi = points[i].y;
+      const xj = points[j].x;
+      const yj = points[j].y;
+      
+      const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  /**
+   * Draw blob shape from points
+   */
+  private drawBlobShape(ctx: CanvasRenderingContext2D, points: { x: number; y: number }[]): void {
+    ctx.beginPath();
+    
+    // Use quadratic curves for smooth organic shape
+    for (let i = 0; i < points.length; i++) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % points.length];
+      const p3 = points[(i + 2) % points.length];
+      
+      if (i === 0) {
+        ctx.moveTo(p1.x, p1.y);
+      }
+      
+      // Calculate control point for smooth curve
+      const cpX = p2.x;
+      const cpY = p2.y;
+      
+      ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
+    }
+    
+    ctx.closePath();
+  }
+
+  /**
+   * Generate nucleus shape points (amorphous but less movement than blob)
+   */
+  private generateNucleusPoints(): { x: number; y: number }[] {
+    const points: { x: number; y: number }[] = [];
+    
+    // Nucleus center is offset from blob center
+    const nucleusX = this.x + this.nucleusOffsetX;
+    const nucleusY = this.y + this.nucleusOffsetY;
+    
+    for (let i = 0; i < this.nucleusNumPoints; i++) {
+      const angle = (i / this.nucleusNumPoints) * Math.PI * 2;
+      
+      // Use slower, smaller waves for less movement
+      const wave1 = Math.sin(this.morphTime * 0.5 + angle * 2) * 0.4;
+      const wave2 = Math.sin(this.morphTime * 0.7 + angle * 3) * 0.2;
+      const wave3 = Math.sin(this.morphTime * 0.4 + angle * 5) * 0.1;
+      
+      // Combine waves for organic variation (less amplitude than blob)
+      const morphOffset = (wave1 + wave2 + wave3) * this.nucleusMorphAmplitude;
+      const currentRadius = this.nucleusRadius + morphOffset;
+      
+      const x = nucleusX + Math.cos(angle) * currentRadius;
+      const y = nucleusY + Math.sin(angle) * currentRadius;
+      
+      points.push({ x, y });
+    }
+    
+    return points;
+  }
+
   public render(ctx: CanvasRenderingContext2D): void {
     // Generate amoeba shape points
     const points: { x: number; y: number }[] = [];
@@ -960,65 +1147,167 @@ export class Blob {
       points.push({ x, y });
     }
 
-    // Create gradient
-    const gradient = ctx.createRadialGradient(
-      this.x - this.radius * 0.3,
-      this.y - this.radius * 0.3,
-      0,
-      this.x,
-      this.y,
-      this.radius + this.morphAmplitude
-    );
-    gradient.addColorStop(0, '#ff6b9d');
-    gradient.addColorStop(0.7, '#c44569');
-    gradient.addColorStop(1, '#8b2a4a');
-
-    // Draw amoeba shape
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
+    // Draw inset layers for edge-following gradient effect
+    // Start with outer shape (lightest color), then draw progressively inset darker layers
+    const gradientLayers = 10;
+    const maxInset = this.radius * 0.25; // Maximum inset distance (thinner)
     
-    // Use quadratic curves for smooth organic shape
-    for (let i = 0; i < points.length; i++) {
-      const p1 = points[i];
-      const p2 = points[(i + 1) % points.length];
-      const p3 = points[(i + 2) % points.length];
+    // Base color (lighter than before) - this will be the innermost/darkest gradient color
+    const baseR = parseInt('72', 16);
+    const baseG = parseInt('72', 16);
+    const baseB = parseInt('82', 16);
+    const baseColor = `#${baseR.toString(16).padStart(2, '0')}${baseG.toString(16).padStart(2, '0')}${baseB.toString(16).padStart(2, '0')}`;
+    
+    // Lightest color at edges
+    const lightR = parseInt('8a', 16);
+    const lightG = parseInt('8a', 16);
+    const lightB = parseInt('9a', 16);
+    
+    // Draw outer shape with lightest color first
+    const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
+    
+    this.drawBlobShape(ctx, points);
+    ctx.fillStyle = outerColor;
+    ctx.fill();
+    
+    // Draw progressively inset darker layers
+    let currentPoints = points;
+    for (let layer = 1; layer <= gradientLayers; layer++) {
+      const insetProgress = layer / gradientLayers; // 1 = fully inset (base color)
       
-      if (i === 0) {
-        ctx.moveTo(p1.x, p1.y);
-      }
+      // Calculate color: darker as we go inward, interpolating from light color to base color
+      const lightness = 1.0 - insetProgress;
+      const r = baseR + Math.floor((lightR - baseR) * lightness);
+      const g = baseG + Math.floor((lightG - baseG) * lightness);
+      const b = baseB + Math.floor((lightB - baseB) * lightness);
+      const color = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
       
-      // Calculate control point for smooth curve
-      const cpX = p2.x;
-      const cpY = p2.y;
+      // Generate inset points for this layer
+      const layerInset = maxInset / gradientLayers;
+      currentPoints = this.generateInsetPoints(currentPoints, layerInset);
       
-      ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
+      // Draw inset layer
+      this.drawBlobShape(ctx, currentPoints);
+      ctx.fillStyle = color;
+      ctx.fill();
     }
     
-    ctx.closePath();
-    ctx.fill();
-
-    // Draw a subtle highlight on the amoeba
-    const highlightGradient = ctx.createRadialGradient(
-      this.x - this.radius * 0.3,
-      this.y - this.radius * 0.3,
-      0,
-      this.x - this.radius * 0.3,
-      this.y - this.radius * 0.3,
-      this.radius * 0.6
-    );
-    highlightGradient.addColorStop(0, 'rgba(255, 255, 255, 0.4)');
-    highlightGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    // Draw static dots inside blob (positioned relative to blob center)
+    // Use clipping to keep dots within blob shape
+    ctx.save();
+    this.drawBlobShape(ctx, points);
+    ctx.clip();
     
-    ctx.fillStyle = highlightGradient;
-    ctx.beginPath();
-    ctx.arc(
-      this.x - this.radius * 0.3,
-      this.y - this.radius * 0.3,
-      this.radius * 0.5,
-      0,
-      Math.PI * 2
-    );
+    // Dot color: slightly lighter than before
+    const dotR = parseInt('6d', 16);
+    const dotG = parseInt('6d', 16);
+    const dotB = parseInt('7d', 16);
+    const dotColor = `#${dotR.toString(16).padStart(2, '0')}${dotG.toString(16).padStart(2, '0')}${dotB.toString(16).padStart(2, '0')}`;
+    
+    ctx.fillStyle = dotColor;
+    // Maximum distance from center to avoid gradient area (with extra padding)
+    const maxDotDistance = this.radius * 0.55;
+    
+    for (const dot of this.dots) {
+      // Add random movement synchronized with blob morphing
+      // Use morphTime to create smooth, organic movement
+      const movementSpeed = 0.15; // Movement amplitude relative to morph speed
+      const angleOffset = Math.sin(this.morphTime * 0.5 + dot.baseAngle * 3) * movementSpeed;
+      const distanceOffset = Math.cos(this.morphTime * 0.7 + dot.baseDistance * 5) * movementSpeed * 0.3;
+      
+      // Calculate new position with movement
+      const currentAngle = dot.baseAngle + angleOffset;
+      const currentDistance = Math.max(0, Math.min(maxDotDistance / this.radius, dot.baseDistance + distanceOffset));
+      
+      let dotX = this.x + Math.cos(currentAngle) * currentDistance * this.radius;
+      let dotY = this.y + Math.sin(currentAngle) * currentDistance * this.radius;
+      
+      // Check distance from center to ensure dot stays in inner area (avoiding gradient)
+      const dx = dotX - this.x;
+      const dy = dotY - this.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      
+      // If dot is too far from center (in gradient area), move it inward
+      if (distance > maxDotDistance) {
+        const normalizedDx = dx / distance;
+        const normalizedDy = dy / distance;
+        dotX = this.x + normalizedDx * maxDotDistance;
+        dotY = this.y + normalizedDy * maxDotDistance;
+        // Update normalized coordinates
+        dot.relX = (dotX - this.x) / this.radius;
+        dot.relY = (dotY - this.y) / this.radius;
+      }
+      
+      // Also ensure dot stays inside blob shape
+      if (!this.isPointInsideBlob(dotX, dotY, points)) {
+        // Move dot towards blob center until it's inside
+        const dotDx = dotX - this.x;
+        const dotDy = dotY - this.y;
+        const dotDistance = Math.sqrt(dotDx * dotDx + dotDy * dotDy);
+        if (dotDistance > 0) {
+          // Try moving inward in steps, but don't exceed maxDotDistance
+          for (let step = 0.1; step <= 1.0; step += 0.1) {
+            const testX = this.x + dotDx * (1 - step);
+            const testY = this.y + dotDy * (1 - step);
+            const testDistance = Math.sqrt((testX - this.x) ** 2 + (testY - this.y) ** 2);
+            if (this.isPointInsideBlob(testX, testY, points) && testDistance <= maxDotDistance) {
+              dotX = testX;
+              dotY = testY;
+              // Update normalized coordinates
+              dot.relX = (dotX - this.x) / this.radius;
+              dot.relY = (dotY - this.y) / this.radius;
+              break;
+            }
+          }
+        }
+      }
+      
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, dot.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    
+    ctx.restore();
+    
+    // Draw border (slightly lighter)
+    this.drawBlobShape(ctx, points);
+    ctx.strokeStyle = '#808090'; // Slightly lighter
+    ctx.lineWidth = 2.25;
+    ctx.stroke();
+
+    // Draw nucleus with transparency
+    const nucleusPoints = this.generateNucleusPoints();
+    
+    // Save current alpha and set to 50% opacity (10% more transparent)
+    const savedAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = 0.50;
+    
+    // Nucleus color: slightly lighter than lightest outer gradient (#8a8a9a)
+    // Lightest gradient is #8a8a9a, so nucleus should be something like #9494a4 or #9696a6
+    const nucleusR = parseInt('96', 16);
+    const nucleusG = parseInt('96', 16);
+    const nucleusB = parseInt('a6', 16);
+    const nucleusColor = `#${nucleusR.toString(16).padStart(2, '0')}${nucleusG.toString(16).padStart(2, '0')}${nucleusB.toString(16).padStart(2, '0')}`;
+    
+    // Draw nucleus shape
+    this.drawBlobShape(ctx, nucleusPoints);
+    ctx.fillStyle = nucleusColor;
     ctx.fill();
+    
+    // Draw nucleus border (slightly lighter than nucleus background)
+    // Nucleus is #9696a6, so border should be something like #a0a0b0 or #a2a2b2
+    const nucleusBorderR = parseInt('a2', 16);
+    const nucleusBorderG = parseInt('a2', 16);
+    const nucleusBorderB = parseInt('b2', 16);
+    const nucleusBorderColor = `#${nucleusBorderR.toString(16).padStart(2, '0')}${nucleusBorderG.toString(16).padStart(2, '0')}${nucleusBorderB.toString(16).padStart(2, '0')}`;
+    
+    this.drawBlobShape(ctx, nucleusPoints);
+    ctx.strokeStyle = nucleusBorderColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    // Restore alpha
+    ctx.globalAlpha = savedAlpha;
   }
 }
 
