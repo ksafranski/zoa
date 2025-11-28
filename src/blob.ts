@@ -28,24 +28,15 @@ export class Blob {
   private morphTime: number = 0; // Time for morphing animation
   private numPoints: number = 16; // Number of points for amoeba shape
   private morphAmplitude: number = 8; // How much the shape can morph (subtle)
-  private nucleusRadius: number = 7; // Radius of the nucleus (smaller)
-  private nucleusMorphAmplitude: number = 3; // Less movement than blob
-  private nucleusNumPoints: number = 12; // Number of points for nucleus shape
-  private nucleusOffsetX: number = 0; // X offset from blob center
-  private nucleusOffsetY: number = 0; // Y offset from blob center
   private dots: Array<{ relX: number; relY: number; radius: number; baseAngle: number; baseDistance: number }> = []; // Dots inside blob with random movement
+  private hairGrabStates: Map<any, Array<{ hairIndex: number; baseX: number; baseY: number; targetX: number; targetY: number; currentX: number; currentY: number }>> = new Map(); // Track which hairs are grabbing which creatures
+  private hairPositions: Map<number, { currentX: number; currentY: number }> = new Map(); // Track smooth positions for each hair
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number) {
     this.x = x;
     this.y = y;
     this.maxWidth = maxWidth;
     this.maxHeight = maxHeight;
-    
-    // Initialize nucleus offset (about 20% of radius in a random direction)
-    const offsetDistance = this.radius * 0.2;
-    const offsetAngle = Math.random() * Math.PI * 2;
-    this.nucleusOffsetX = Math.cos(offsetAngle) * offsetDistance;
-    this.nucleusOffsetY = Math.sin(offsetAngle) * offsetDistance;
     
     // Initialize dots inside blob (evenly distributed, avoiding gradient edge area)
     const numDots = 15;
@@ -270,6 +261,16 @@ export class Blob {
   public update(deltaTime: number): void {
     // Update morphing animation time
     this.morphTime += deltaTime * 0.001;
+    
+    // Smooth hair grab states (update even when not rendering)
+    // This ensures smooth movement between frames
+    for (const grabStates of this.hairGrabStates.values()) {
+      for (const grabState of grabStates) {
+        const smoothingFactor = 0.08; // Reduced from 0.15 for slower, smoother movement
+        grabState.currentX += (grabState.targetX - grabState.currentX) * smoothingFactor;
+        grabState.currentY += (grabState.targetY - grabState.currentY) * smoothingFactor;
+      }
+    }
     
     // Update phase timer
     this.phaseTimer += deltaTime;
@@ -1010,36 +1011,6 @@ export class Blob {
     ctx.closePath();
   }
 
-  /**
-   * Generate nucleus shape points (amorphous but less movement than blob)
-   */
-  private generateNucleusPoints(): { x: number; y: number }[] {
-    const points: { x: number; y: number }[] = [];
-    
-    // Nucleus center is offset from blob center
-    const nucleusX = this.x + this.nucleusOffsetX;
-    const nucleusY = this.y + this.nucleusOffsetY;
-    
-    for (let i = 0; i < this.nucleusNumPoints; i++) {
-      const angle = (i / this.nucleusNumPoints) * Math.PI * 2;
-      
-      // Use slower, smaller waves for less movement
-      const wave1 = Math.sin(this.morphTime * 0.5 + angle * 2) * 0.4;
-      const wave2 = Math.sin(this.morphTime * 0.7 + angle * 3) * 0.2;
-      const wave3 = Math.sin(this.morphTime * 0.4 + angle * 5) * 0.1;
-      
-      // Combine waves for organic variation (less amplitude than blob)
-      const morphOffset = (wave1 + wave2 + wave3) * this.nucleusMorphAmplitude;
-      const currentRadius = this.nucleusRadius + morphOffset;
-      
-      const x = nucleusX + Math.cos(angle) * currentRadius;
-      const y = nucleusY + Math.sin(angle) * currentRadius;
-      
-      points.push({ x, y });
-    }
-    
-    return points;
-  }
 
   public render(ctx: CanvasRenderingContext2D): void {
     // Generate amoeba shape points
@@ -1068,15 +1039,15 @@ export class Blob {
     const gradientLayers = 10;
     const maxInset = this.radius * 0.25; // Maximum inset distance (thinner)
     
-    // Base color (lighter than before) - this will be the innermost/darkest gradient color
-    const baseR = parseInt('72', 16);
-    const baseG = parseInt('72', 16);
-    const baseB = parseInt('82', 16);
+    // Base color - vibrant teal/turquoise (innermost/darkest)
+    const baseR = parseInt('2A', 16);  // 42
+    const baseG = parseInt('9D', 16);  // 157
+    const baseB = parseInt('B8', 16);  // 184
     
-    // Lightest color at edges
-    const lightR = parseInt('8a', 16);
-    const lightG = parseInt('8a', 16);
-    const lightB = parseInt('9a', 16);
+    // Lightest color at edges - bright cyan
+    const lightR = parseInt('7E', 16);  // 126
+    const lightG = parseInt('D4', 16);  // 212
+    const lightB = parseInt('E8', 16);  // 232
     
     // Draw outer shape with lightest color first
     const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
@@ -1113,10 +1084,10 @@ export class Blob {
     this.drawBlobShape(ctx, points);
     ctx.clip();
     
-    // Dot color: slightly lighter than before
-    const dotR = parseInt('6d', 16);
-    const dotG = parseInt('6d', 16);
-    const dotB = parseInt('7d', 16);
+    // Dot color: bright blue-cyan
+    const dotR = parseInt('45', 16);  // 69
+    const dotG = parseInt('B8', 16);  // 184
+    const dotB = parseInt('D0', 16);  // 208
     const dotColor = `#${dotR.toString(16).padStart(2, '0')}${dotG.toString(16).padStart(2, '0')}${dotB.toString(16).padStart(2, '0')}`;
     
     ctx.fillStyle = dotColor;
@@ -1184,45 +1155,657 @@ export class Blob {
     
     ctx.restore();
     
-    // Draw border (slightly lighter)
+    // Draw border with teal tone
     this.drawBlobShape(ctx, points);
-    ctx.strokeStyle = '#808090'; // Slightly lighter
+    ctx.strokeStyle = '#3A8CA8'; // Darker teal border for contrast
     ctx.lineWidth = 2.25;
     ctx.stroke();
 
-    // Draw nucleus with transparency
-    const nucleusPoints = this.generateNucleusPoints();
+    // Draw hairs around the blob perimeter
+    this.drawHairs(ctx, points, []);
+  }
+
+  public applyHairPullForces(smallBlobs: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean; applyPullForce: (x: number, y: number) => void }>): void {
+    // Generate blob shape points to check hair positions
+    const points: { x: number; y: number }[] = [];
     
-    // Save current alpha and set to 50% opacity (10% more transparent)
-    const savedAlpha = ctx.globalAlpha;
-    ctx.globalAlpha = 0.50;
+    for (let i = 0; i < this.numPoints; i++) {
+      const angle = (i / this.numPoints) * Math.PI * 2;
+      const wave1 = Math.sin(this.morphTime * 0.8 + angle * 2) * 0.5;
+      const wave2 = Math.sin(this.morphTime * 1.2 + angle * 3) * 0.3;
+      const wave3 = Math.sin(this.morphTime * 0.6 + angle * 5) * 0.2;
+      const morphOffset = (wave1 + wave2 + wave3) * this.morphAmplitude;
+      const currentRadius = this.radius + morphOffset;
+      const x = this.x + Math.cos(angle) * currentRadius;
+      const y = this.y + Math.sin(angle) * currentRadius;
+      points.push({ x, y });
+    }
     
-    // Nucleus color: slightly lighter than lightest outer gradient (#8a8a9a)
-    // Lightest gradient is #8a8a9a, so nucleus should be something like #9494a4 or #9696a6
-    const nucleusR = parseInt('96', 16);
-    const nucleusG = parseInt('96', 16);
-    const nucleusB = parseInt('a6', 16);
-    const nucleusColor = `#${nucleusR.toString(16).padStart(2, '0')}${nucleusG.toString(16).padStart(2, '0')}${nucleusB.toString(16).padStart(2, '0')}`;
+    const hairLength = 11;
+    const hairSpacing = 10;
+    const grabRadius = hairLength * 2; // Detection radius based on hair length
     
-    // Draw nucleus shape
-    this.drawBlobShape(ctx, nucleusPoints);
-    ctx.fillStyle = nucleusColor;
+    // Track pull forces for each creature
+    const creaturePulls = new Map<any, { x: number; y: number; strength: number }>();
+    
+    // Calculate total perimeter length
+    let totalPerimeter = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % points.length];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      totalPerimeter += Math.sqrt(dx * dx + dy * dy);
+    }
+    
+    const numHairs = Math.floor(totalPerimeter / hairSpacing);
+    let currentDistance = 0;
+    let hairIndex = 0;
+    
+    // Check each hair position for nearby creatures
+    for (let i = 0; i < points.length && hairIndex < numHairs; i++) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % points.length];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const segmentLength = Math.sqrt(dx * dx + dy * dy);
+      
+      while (currentDistance < segmentLength && hairIndex < numHairs) {
+        const t = currentDistance / segmentLength;
+        const baseX = p1.x + dx * t;
+        const baseY = p1.y + dy * t;
+        
+        // Check for nearby creatures
+        for (const creature of smallBlobs) {
+          if (creature.shouldRemove()) continue;
+          
+          const creatureX = creature.getX();
+          const creatureY = creature.getY();
+          const creatureRadius = creature.getRadius();
+          
+          const dxToCreature = creatureX - baseX;
+          const dyToCreature = creatureY - baseY;
+          const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
+          
+          if (distToCreature < grabRadius + creatureRadius && distToCreature > 0) {
+            // Calculate pull direction (toward blob center)
+            const pullDirX = (this.x - creatureX);
+            const pullDirY = (this.y - creatureY);
+            const pullDist = Math.sqrt(pullDirX * pullDirX + pullDirY * pullDirY);
+            
+            if (pullDist > 0) {
+              const normalizedPullX = pullDirX / pullDist;
+              const normalizedPullY = pullDirY / pullDist;
+              
+              // Pull strength increases as creature gets closer to hairs
+              const maxGrabDist = grabRadius + creatureRadius;
+              const grabDistFactor = 1.0 - (distToCreature / maxGrabDist);
+              
+              // Accumulate pull forces
+              if (!creaturePulls.has(creature)) {
+                creaturePulls.set(creature, { x: 0, y: 0, strength: 0 });
+              }
+              const pull = creaturePulls.get(creature)!;
+              pull.x += normalizedPullX * grabDistFactor;
+              pull.y += normalizedPullY * grabDistFactor;
+              pull.strength = Math.max(pull.strength, grabDistFactor);
+            }
+          }
+        }
+        
+        currentDistance += hairSpacing;
+        hairIndex++;
+      }
+      
+      currentDistance -= segmentLength;
+    }
+    
+    // Apply pull forces to creatures
+    for (const [creature, pull] of creaturePulls.entries()) {
+      if (pull.strength > 0.1) { // Only pull if significant grab strength
+        // Normalize accumulated pull direction
+        const pullMag = Math.sqrt(pull.x * pull.x + pull.y * pull.y);
+        if (pullMag > 0) {
+          const normalizedX = pull.x / pullMag;
+          const normalizedY = pull.y / pullMag;
+          creature.applyPullForce(normalizedX, normalizedY);
+        }
+      }
+    }
+  }
+
+  public renderWithCreatures(ctx: CanvasRenderingContext2D, smallBlobs: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>): void {
+    // Generate amoeba shape points
+    const points: { x: number; y: number }[] = [];
+    
+    for (let i = 0; i < this.numPoints; i++) {
+      const angle = (i / this.numPoints) * Math.PI * 2;
+      
+      // Use multiple sine waves with different frequencies and phases for organic morphing
+      const wave1 = Math.sin(this.morphTime * 0.8 + angle * 2) * 0.5;
+      const wave2 = Math.sin(this.morphTime * 1.2 + angle * 3) * 0.3;
+      const wave3 = Math.sin(this.morphTime * 0.6 + angle * 5) * 0.2;
+      
+      // Combine waves for organic variation
+      const morphOffset = (wave1 + wave2 + wave3) * this.morphAmplitude;
+      const currentRadius = this.radius + morphOffset;
+      
+      const x = this.x + Math.cos(angle) * currentRadius;
+      const y = this.y + Math.sin(angle) * currentRadius;
+      
+      points.push({ x, y });
+    }
+
+    // Draw inset layers for edge-following gradient effect
+    // Start with outer shape (lightest color), then draw progressively inset darker layers
+    const gradientLayers = 10;
+    const maxInset = this.radius * 0.25; // Maximum inset distance (thinner)
+    
+    // Base color - vibrant teal/turquoise (innermost/darkest)
+    const baseR = parseInt('2A', 16);  // 42
+    const baseG = parseInt('9D', 16);  // 157
+    const baseB = parseInt('B8', 16);  // 184
+    
+    // Lightest color at edges - bright cyan
+    const lightR = parseInt('7E', 16);  // 126
+    const lightG = parseInt('D4', 16);  // 212
+    const lightB = parseInt('E8', 16);  // 232
+    
+    // Draw outer shape with lightest color first
+    const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
+    
+    this.drawBlobShape(ctx, points);
+    ctx.fillStyle = outerColor;
     ctx.fill();
     
-    // Draw nucleus border (slightly lighter than nucleus background)
-    // Nucleus is #9696a6, so border should be something like #a0a0b0 or #a2a2b2
-    const nucleusBorderR = parseInt('a2', 16);
-    const nucleusBorderG = parseInt('a2', 16);
-    const nucleusBorderB = parseInt('b2', 16);
-    const nucleusBorderColor = `#${nucleusBorderR.toString(16).padStart(2, '0')}${nucleusBorderG.toString(16).padStart(2, '0')}${nucleusBorderB.toString(16).padStart(2, '0')}`;
+    // Draw progressively inset darker layers
+    let currentPoints = points;
+    for (let layer = 1; layer <= gradientLayers; layer++) {
+      const insetProgress = layer / gradientLayers; // 1 = fully inset (base color)
+      
+      // Calculate color: darker as we go inward, interpolating from light color to base color
+      const lightness = 1.0 - insetProgress;
+      const r = baseR + Math.floor((lightR - baseR) * lightness);
+      const g = baseG + Math.floor((lightG - baseG) * lightness);
+      const b = baseB + Math.floor((lightB - baseB) * lightness);
+      const color = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+      
+      // Generate inset points for this layer
+      const layerInset = maxInset / gradientLayers;
+      currentPoints = this.generateInsetPoints(currentPoints, layerInset);
+      
+      // Draw inset layer
+      this.drawBlobShape(ctx, currentPoints);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
     
-    this.drawBlobShape(ctx, nucleusPoints);
-    ctx.strokeStyle = nucleusBorderColor;
-    ctx.lineWidth = 2;
+    // Draw static dots inside blob (positioned relative to blob center)
+    // Use clipping to keep dots within blob shape
+    ctx.save();
+    this.drawBlobShape(ctx, points);
+    ctx.clip();
+    
+    // Dot color: bright blue-cyan
+    const dotR = parseInt('45', 16);  // 69
+    const dotG = parseInt('B8', 16);  // 184
+    const dotB = parseInt('D0', 16);  // 208
+    const dotColor = `#${dotR.toString(16).padStart(2, '0')}${dotG.toString(16).padStart(2, '0')}${dotB.toString(16).padStart(2, '0')}`;
+    
+    ctx.fillStyle = dotColor;
+    // Maximum distance from center to avoid gradient area (with extra padding)
+    const maxDotDistance = this.radius * 0.55;
+    
+    for (const dot of this.dots) {
+      // Add random movement synchronized with blob morphing
+      // Use morphTime to create smooth, organic movement
+      const movementSpeed = 0.15; // Movement amplitude relative to morph speed
+      const angleOffset = Math.sin(this.morphTime * 0.5 + dot.baseAngle * 3) * movementSpeed;
+      const distanceOffset = Math.cos(this.morphTime * 0.7 + dot.baseDistance * 5) * movementSpeed * 0.3;
+      
+      // Calculate new position with movement
+      const currentAngle = dot.baseAngle + angleOffset;
+      const currentDistance = Math.max(0, Math.min(maxDotDistance / this.radius, dot.baseDistance + distanceOffset));
+      
+      let dotX = this.x + Math.cos(currentAngle) * currentDistance * this.radius;
+      let dotY = this.y + Math.sin(currentAngle) * currentDistance * this.radius;
+      
+      // Check distance from center to ensure dot stays in inner area (avoiding gradient)
+      const dx = dotX - this.x;
+      const dy = dotY - this.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      
+      // If dot is too far from center (in gradient area), move it inward
+      if (distance > maxDotDistance) {
+        const normalizedDx = dx / distance;
+        const normalizedDy = dy / distance;
+        dotX = this.x + normalizedDx * maxDotDistance;
+        dotY = this.y + normalizedDy * maxDotDistance;
+        // Update normalized coordinates
+        dot.relX = (dotX - this.x) / this.radius;
+        dot.relY = (dotY - this.y) / this.radius;
+      }
+      
+      // Also ensure dot stays inside blob shape
+      if (!this.isPointInsideBlob(dotX, dotY, points)) {
+        // Move dot towards blob center until it's inside
+        const dotDx = dotX - this.x;
+        const dotDy = dotY - this.y;
+        const dotDistance = Math.sqrt(dotDx * dotDx + dotDy * dotDy);
+        if (dotDistance > 0) {
+          // Try moving inward in steps, but don't exceed maxDotDistance
+          for (let step = 0.1; step <= 1.0; step += 0.1) {
+            const testX = this.x + dotDx * (1 - step);
+            const testY = this.y + dotDy * (1 - step);
+            const testDistance = Math.sqrt((testX - this.x) ** 2 + (testY - this.y) ** 2);
+            if (this.isPointInsideBlob(testX, testY, points) && testDistance <= maxDotDistance) {
+              dotX = testX;
+              dotY = testY;
+              // Update normalized coordinates
+              dot.relX = (dotX - this.x) / this.radius;
+              dot.relY = (dotY - this.y) / this.radius;
+              break;
+            }
+          }
+        }
+      }
+      
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, dot.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    
+    ctx.restore();
+    
+    // Draw border with teal tone
+    this.drawBlobShape(ctx, points);
+    ctx.strokeStyle = '#3A8CA8'; // Darker teal border for contrast
+    ctx.lineWidth = 2.25;
     ctx.stroke();
+
+    // Draw hairs around the blob perimeter with creature interaction
+    this.drawHairs(ctx, points, smallBlobs);
+  }
+
+  /**
+   * Draw wiggling hairs around the blob perimeter with creature grabbing
+   */
+  private drawHairs(ctx: CanvasRenderingContext2D, blobPoints: { x: number; y: number }[], smallBlobs: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>): void {
+    const hairLength = 11; // Extend 11px out (reduced from 15 for shorter hairs)
+    const hairSpacing = 10; // Spaced 10px apart
+    const hairColor = '#3A8CA8'; // Darker teal, matching border
     
-    // Restore alpha
-    ctx.globalAlpha = savedAlpha;
+    ctx.strokeStyle = hairColor;
+    ctx.lineWidth = 1.5;
+    
+    // Calculate total perimeter length
+    let totalPerimeter = 0;
+    for (let i = 0; i < blobPoints.length; i++) {
+      const p1 = blobPoints[i];
+      const p2 = blobPoints[(i + 1) % blobPoints.length];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      totalPerimeter += Math.sqrt(dx * dx + dy * dy);
+    }
+    
+    // Calculate number of hairs based on spacing
+    const numHairs = Math.floor(totalPerimeter / hairSpacing);
+    
+    // First pass: Identify creatures and assign 2 closest hairs to each
+    const grabRadius = hairLength * 2; // Detection radius for grabbing (30px)
+    const maxHairsPerCreature = 2; // Maximum hairs per creature
+    
+    // Clear old grab states for creatures that are gone
+    const activeCreatures = new Set(smallBlobs.filter(c => !c.shouldRemove()));
+    for (const [creature] of this.hairGrabStates.entries()) {
+      if (!activeCreatures.has(creature)) {
+        this.hairGrabStates.delete(creature);
+      }
+    }
+    
+    // Collect all hair positions and distances to creatures
+    const hairPositions: Array<{ index: number; baseX: number; baseY: number; outwardX: number; outwardY: number }> = [];
+    let currentDistance = 0;
+    let hairIndex = 0;
+    
+    for (let i = 0; i < blobPoints.length && hairIndex < numHairs; i++) {
+      const p1 = blobPoints[i];
+      const p2 = blobPoints[(i + 1) % blobPoints.length];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const segmentLength = Math.sqrt(dx * dx + dy * dy);
+      
+      while (currentDistance < segmentLength && hairIndex < numHairs) {
+        const t = currentDistance / segmentLength;
+        const baseX = p1.x + dx * t;
+        const baseY = p1.y + dy * t;
+        
+        const centerDx = baseX - this.x;
+        const centerDy = baseY - this.y;
+        const centerDist = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
+        const outwardX = centerDx / centerDist;
+        const outwardY = centerDy / centerDist;
+        
+        hairPositions.push({ index: hairIndex, baseX, baseY, outwardX, outwardY });
+        
+        currentDistance += hairSpacing;
+        hairIndex++;
+      }
+      
+      currentDistance -= segmentLength;
+    }
+    
+    // Assign hairs to creatures (2-3 closest hairs per creature)
+    for (const creature of smallBlobs) {
+      if (creature.shouldRemove()) continue;
+      
+      const creatureX = creature.getX();
+      const creatureY = creature.getY();
+      const creatureRadius = creature.getRadius();
+      
+      // Find distances from all hairs to this creature
+      const hairDistances: Array<{ hair: typeof hairPositions[0]; distance: number }> = [];
+      
+      for (const hair of hairPositions) {
+        const dxToCreature = creatureX - hair.baseX;
+        const dyToCreature = creatureY - hair.baseY;
+        const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
+        
+        if (distToCreature < grabRadius + creatureRadius) {
+          hairDistances.push({ hair, distance: distToCreature });
+        }
+      }
+      
+      // Sort by distance and take closest 2
+      hairDistances.sort((a, b) => a.distance - b.distance);
+      const assignedHairs = hairDistances.slice(0, maxHairsPerCreature);
+      
+      // Update grab states for assigned hairs
+      if (assignedHairs.length > 0) {
+        if (!this.hairGrabStates.has(creature)) {
+          this.hairGrabStates.set(creature, []);
+        }
+        
+        const grabStates = this.hairGrabStates.get(creature)!;
+        const assignedIndices = new Set(assignedHairs.map(ah => ah.hair.index));
+        
+        // Remove hairs no longer assigned
+        for (let i = grabStates.length - 1; i >= 0; i--) {
+          if (!assignedIndices.has(grabStates[i].hairIndex)) {
+            grabStates.splice(i, 1);
+          }
+        }
+        
+        // Add or update assigned hairs
+        for (const assigned of assignedHairs) {
+          const existingState = grabStates.find(s => s.hairIndex === assigned.hair.index);
+          const targetX = creatureX;
+          const targetY = creatureY;
+          
+          if (existingState) {
+            // Update target smoothly
+            existingState.targetX = targetX;
+            existingState.targetY = targetY;
+            existingState.baseX = assigned.hair.baseX;
+            existingState.baseY = assigned.hair.baseY;
+          } else {
+            // Initialize new grab state with current position
+            const defaultEndX = assigned.hair.baseX + assigned.hair.outwardX * hairLength;
+            const defaultEndY = assigned.hair.baseY + assigned.hair.outwardY * hairLength;
+            grabStates.push({
+              hairIndex: assigned.hair.index,
+              baseX: assigned.hair.baseX,
+              baseY: assigned.hair.baseY,
+              targetX: targetX,
+              targetY: targetY,
+              currentX: defaultEndX,
+              currentY: defaultEndY
+            });
+          }
+        }
+      } else {
+        // No hairs assigned, remove grab state
+        this.hairGrabStates.delete(creature);
+      }
+    }
+    
+    // Second pass: Draw hairs with smooth interpolation
+    currentDistance = 0;
+    hairIndex = 0;
+    
+    for (let i = 0; i < blobPoints.length && hairIndex < numHairs; i++) {
+      const p1 = blobPoints[i];
+      const p2 = blobPoints[(i + 1) % blobPoints.length];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const segmentLength = Math.sqrt(dx * dx + dy * dy);
+      
+      // Draw hairs along this segment
+      while (currentDistance < segmentLength && hairIndex < numHairs) {
+        // Position along segment
+        const t = currentDistance / segmentLength;
+        const baseX = p1.x + dx * t;
+        const baseY = p1.y + dy * t;
+        
+        // Calculate direction from blob center to this point (outward direction)
+        const centerDx = baseX - this.x;
+        const centerDy = baseY - this.y;
+        const centerDist = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
+        const outwardX = centerDx / centerDist;
+        const outwardY = centerDy / centerDist;
+        
+        // Check if this hair is assigned to grab a creature
+        let grabX = 0;
+        let grabY = 0;
+        let grabStrength = 0;
+        let isGrabbing = false;
+        
+        for (const [, grabStates] of this.hairGrabStates.entries()) {
+          const grabState = grabStates.find(gs => gs.hairIndex === hairIndex);
+          if (grabState) {
+            isGrabbing = true;
+            
+            // Smooth interpolation toward target (smooth movement)
+            const smoothingFactor = 0.08; // Lower = smoother but slower (reduced for slower movement)
+            grabState.currentX += (grabState.targetX - grabState.currentX) * smoothingFactor;
+            grabState.currentY += (grabState.targetY - grabState.currentY) * smoothingFactor;
+            
+            // Calculate grab direction from base to current position
+            const dxToTarget = grabState.currentX - baseX;
+            const dyToTarget = grabState.currentY - baseY;
+            const distToTarget = Math.sqrt(dxToTarget * dxToTarget + dyToTarget * dyToTarget);
+            
+            if (distToTarget > 0) {
+              grabX = dxToTarget;
+              grabY = dyToTarget;
+              grabStrength = Math.min(1.0, distToTarget / (hairLength * 1.3)); // Only extend 30% longer (was 1.5)
+            }
+            break; // Only one creature per hair
+          }
+        }
+        
+        // Calculate blob's movement direction and speed
+        const blobSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        let leanX = 0;
+        let leanY = 0;
+        
+        // If blob is moving and not grabbing, calculate a subtle lean
+        if (blobSpeed > 0.001 && !isGrabbing) {
+          // Normalize velocity to get direction
+          const moveDirX = this.vx / blobSpeed;
+          const moveDirY = this.vy / blobSpeed;
+          
+          // Calculate angle between outward direction and movement direction
+          const dotProduct = outwardX * moveDirX + outwardY * moveDirY;
+          
+          // Only apply backward lean to hairs that are already trailing
+          // (dot product < 0 means hair is on the trailing side)
+          if (dotProduct < 0) {
+            // Opposite direction (lean backward) but much reduced
+            const oppositeDirX = -moveDirX;
+            const oppositeDirY = -moveDirY;
+            
+            // Lean amount scales with speed, but much more subtle
+            const maxLeanAmount = 2.5; // Reduced from 5 for less extreme lean
+            const speedFactor = Math.min(blobSpeed / this.maxSpeed, 1.0); // 0 to 1
+            // Scale by how much this hair is trailing (stronger effect for trailing hairs)
+            const trailingFactor = Math.abs(dotProduct); // 0 to 1
+            const leanAmount = speedFactor * maxLeanAmount * trailingFactor;
+            
+            leanX = oppositeDirX * leanAmount;
+            leanY = oppositeDirY * leanAmount;
+          }
+          // Leading hairs (dot product > 0) get no lean, maintaining forward extension
+        }
+        
+        // Add wiggle animation (perpendicular to outward direction)
+        // Reduce wiggle when grabbing
+        const wiggleAmount = 1.2 * (1.0 - (isGrabbing ? 0.7 : 0)); // Less wiggle when grabbing (reduced from 2)
+        const wiggleSpeed = 0.8; // Slower wiggle speed for smoother movement (reduced from 1.5)
+        const wiggle = Math.sin(this.morphTime * wiggleSpeed + hairIndex * 0.5) * wiggleAmount;
+        const wigglePerpX = -outwardY; // Perpendicular to outward
+        const wigglePerpY = outwardX;
+        
+        // Calculate target hair end position
+        // When grabbing: extend toward creature, otherwise: extend outward with wiggle and lean
+        // IMPORTANT: Always ensure hair extends outward, never inward over blob body
+        let targetHairEndX: number;
+        let targetHairEndY: number;
+        
+        if (isGrabbing && grabStrength > 0.01) {
+          // Grabbing: extend toward creature, but constrain to outward direction
+          const desiredEndX = baseX + grabX + wigglePerpX * wiggle * (1.0 - grabStrength);
+          const desiredEndY = baseY + grabY + wigglePerpY * wiggle * (1.0 - grabStrength);
+          
+          // Calculate distance from blob center for base and desired end
+          const baseDistFromCenter = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
+          const desiredDx = desiredEndX - this.x;
+          const desiredDy = desiredEndY - this.y;
+          const desiredDistFromCenter = Math.sqrt(desiredDx * desiredDx + desiredDy * desiredDy);
+          
+          // If desired end would be closer to center (overlapping blob), constrain it
+          if (desiredDistFromCenter < baseDistFromCenter) {
+            // Constrain to extend outward only - blend grab direction with outward direction
+            const blendFactor = 0.5; // How much to blend grab with outward
+            const blendedDirX = (grabX / Math.max(Math.abs(grabX), Math.abs(grabY))) * blendFactor + outwardX * (1 - blendFactor);
+            const blendedDirY = (grabY / Math.max(Math.abs(grabX), Math.abs(grabY))) * blendFactor + outwardY * (1 - blendFactor);
+            const blendedDist = Math.sqrt(blendedDirX * blendedDirX + blendedDirY * blendedDirY);
+            const normalizedBlendedX = blendedDirX / blendedDist;
+            const normalizedBlendedY = blendedDirY / blendedDist;
+            
+            // Extend outward with grab influence, ensuring we don't go inward
+            targetHairEndX = baseX + normalizedBlendedX * hairLength * (1.0 + grabStrength * 0.15) + wigglePerpX * wiggle * (1.0 - grabStrength);
+            targetHairEndY = baseY + normalizedBlendedY * hairLength * (1.0 + grabStrength * 0.15) + wigglePerpY * wiggle * (1.0 - grabStrength);
+          } else {
+            // Desired end is outward, safe to use
+            targetHairEndX = desiredEndX;
+            targetHairEndY = desiredEndY;
+          }
+        } else {
+          // Normal: extend outward with wiggle and lean
+          targetHairEndX = baseX + outwardX * hairLength + wigglePerpX * wiggle + leanX;
+          targetHairEndY = baseY + outwardY * hairLength + wigglePerpY * wiggle + leanY;
+        }
+        
+        // Final safety check: ensure hair end is never closer to center than base
+        // Add safety margin to keep hairs clearly outward
+        const finalEndDx = targetHairEndX - this.x;
+        const finalEndDy = targetHairEndY - this.y;
+        const finalEndDistFromCenter = Math.sqrt(finalEndDx * finalEndDx + finalEndDy * finalEndDy);
+        const baseDistFromCenter = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
+        const safetyMargin = 3; // Minimum distance hairs must extend outward from base
+        
+        if (finalEndDistFromCenter < baseDistFromCenter + safetyMargin) {
+          // Force outward direction with safety margin
+          targetHairEndX = baseX + outwardX * hairLength;
+          targetHairEndY = baseY + outwardY * hairLength;
+        }
+        
+        // Smooth interpolation toward target position
+        let hairEndX: number;
+        let hairEndY: number;
+        
+        if (!this.hairPositions.has(hairIndex)) {
+          // Initialize with target position
+          this.hairPositions.set(hairIndex, { currentX: targetHairEndX, currentY: targetHairEndY });
+          hairEndX = targetHairEndX;
+          hairEndY = targetHairEndY;
+        } else {
+          // Interpolate smoothly toward target
+          const hairPos = this.hairPositions.get(hairIndex)!;
+          const smoothingFactor = 0.12; // Smooth interpolation (lower = slower, smoother)
+          hairPos.currentX += (targetHairEndX - hairPos.currentX) * smoothingFactor;
+          hairPos.currentY += (targetHairEndY - hairPos.currentY) * smoothingFactor;
+          hairEndX = hairPos.currentX;
+          hairEndY = hairPos.currentY;
+        }
+        
+        // Draw hair with smooth curve/curl
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        
+        if (isGrabbing && grabStrength > 0.01) {
+          // When grabbing: create a smooth arc/curl toward the target
+          // Calculate a control point for the curve to create a natural curl
+          const midX = (baseX + hairEndX) / 2;
+          const midY = (baseY + hairEndY) / 2;
+          
+          // Create curl by offsetting the control point perpendicular to the direction
+          const curlAmount = hairLength * 0.3 * grabStrength; // Reduced curl amount for smoother look
+          const curlDirection = Math.sin(this.morphTime * 0.6 + hairIndex * 0.8); // Slower curl animation (reduced from 1.0)
+          
+          // Perpendicular direction for curl
+          const dirX = hairEndX - baseX;
+          const dirY = hairEndY - baseY;
+          const dirLength = Math.sqrt(dirX * dirX + dirY * dirY);
+          if (dirLength > 0) {
+            const perpX = -dirY / dirLength;
+            const perpY = dirX / dirLength;
+            
+            // Control point offset for curl
+            const controlX = midX + perpX * curlAmount * curlDirection;
+            const controlY = midY + perpY * curlAmount * curlDirection;
+            
+            // Use quadratic curve for smooth arc
+            ctx.quadraticCurveTo(controlX, controlY, hairEndX, hairEndY);
+          } else {
+            ctx.lineTo(hairEndX, hairEndY);
+          }
+        } else {
+          // Normal hair: slight curve for organic feel
+          const midX = (baseX + hairEndX) / 2;
+          const midY = (baseY + hairEndY) / 2;
+          
+          // Small perpendicular offset for natural wave
+          const waveAmount = 1.0; // Reduced for smoother, subtler movement
+          const waveDirection = Math.sin(this.morphTime * 0.8 + hairIndex * 0.5); // Slower wave (reduced from 1.5)
+          
+          const dirX = hairEndX - baseX;
+          const dirY = hairEndY - baseY;
+          const dirLength = Math.sqrt(dirX * dirX + dirY * dirY);
+          if (dirLength > 0) {
+            const perpX = -dirY / dirLength;
+            const perpY = dirX / dirLength;
+            
+            const controlX = midX + perpX * waveAmount * waveDirection;
+            const controlY = midY + perpY * waveAmount * waveDirection;
+            
+            ctx.quadraticCurveTo(controlX, controlY, hairEndX, hairEndY);
+          } else {
+            ctx.lineTo(hairEndX, hairEndY);
+          }
+        }
+        
+        ctx.stroke();
+        
+        // Move to next hair position
+        currentDistance += hairSpacing;
+        hairIndex++;
+      }
+      
+      // Move to next segment
+      currentDistance -= segmentLength;
+    }
   }
 }
 

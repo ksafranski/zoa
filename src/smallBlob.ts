@@ -17,6 +17,15 @@ export class SmallBlob {
   private baseSpeed: number; // Store original speed
   private hasBeenCaught: boolean = false; // Track if already caught to prevent multiple scoring
   private currentSpeed: number; // Current speed (can be boosted when avoiding)
+  private pullForceX: number = 0; // External pull force X component
+  private pullForceY: number = 0; // External pull force Y component
+  private isBeingPulled: boolean = false; // Track if being pulled by blob hairs
+  private fillR: number; // Fill color red component
+  private fillG: number; // Fill color green component
+  private fillB: number; // Fill color blue component
+  private borderR: number; // Border color red component
+  private borderG: number; // Border color green component
+  private borderB: number; // Border color blue component
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number, mainBlobRadius: number) {
     this.x = x;
@@ -27,6 +36,32 @@ export class SmallBlob {
     // Size: 10-30% of main blob
     const sizeRatio = 0.1 + Math.random() * 0.2; // 0.1 to 0.3
     this.radius = mainBlobRadius * sizeRatio;
+    
+    // Assign color based on size (sizeRatio 0.1 to 0.3)
+    // Small: 0.1 to 0.167 = light grey-blue
+    // Medium: 0.167 to 0.233 = soft purple
+    // Large: 0.233 to 0.3 = lavender
+    if (sizeRatio < 0.167) {
+      // Small: light grey-blue
+      this.fillR = parseInt('A8', 16);  // 168
+      this.fillG = parseInt('C8', 16);  // 200
+      this.fillB = parseInt('D8', 16);  // 216
+    } else if (sizeRatio < 0.233) {
+      // Medium: greyish soft purple
+      this.fillR = parseInt('C0', 16);  // 192
+      this.fillG = parseInt('B0', 16);  // 176
+      this.fillB = parseInt('D8', 16);  // 216
+    } else {
+      // Large: greyish lavender
+      this.fillR = parseInt('D8', 16);  // 216
+      this.fillG = parseInt('C0', 16);  // 192
+      this.fillB = parseInt('D8', 16);  // 216
+    }
+    
+    // Calculate border color (darker version)
+    this.borderR = Math.max(0, this.fillR - 30);
+    this.borderG = Math.max(0, this.fillG - 30);
+    this.borderB = Math.max(0, this.fillB - 30);
     
     // Morph amplitude scales with radius (smaller blobs morph less)
     this.morphAmplitude = this.radius * 0.15;
@@ -81,12 +116,24 @@ export class SmallBlob {
 
   public getFadeOutProgress(): number {
     if (!this.isFadingOut) return 1.0;
-    const fadeDuration = 500; // 500ms fade out
+    const fadeDuration = 200; // 200ms fade out (faster fade)
     return Math.max(0, 1.0 - (this.fadeOutTimer / fadeDuration));
   }
 
   public shouldRemove(): boolean {
-    return this.isFadingOut && this.fadeOutTimer >= 500; // Remove after fade completes
+    return this.isFadingOut && this.fadeOutTimer >= 200; // Remove after fade completes (faster)
+  }
+
+  public applyPullForce(pullX: number, pullY: number): void {
+    this.pullForceX = pullX;
+    this.pullForceY = pullY;
+    this.isBeingPulled = true;
+  }
+
+  public clearPullForce(): void {
+    this.pullForceX = 0;
+    this.pullForceY = 0;
+    this.isBeingPulled = false;
   }
 
   public update(deltaTime: number, otherSmallBlobs: SmallBlob[], mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
@@ -101,7 +148,7 @@ export class SmallBlob {
     
     // Check for nearby entities to avoid
     const avoidanceRadius = this.radius * 4; // Detection radius for other small blobs
-    const mainBlobAvoidanceRadius = 50; // 50px threshold for main blob
+    const mainBlobAvoidanceRadius = 100; // 100px threshold for main blob (increased from 50px for earlier detection)
     const blobMaxSpeed = 0.06; // Blob's max speed
     const maxAvoidanceSpeed = blobMaxSpeed * 2; // 2x blob's max speed (0.12)
     let avoidanceX = 0;
@@ -236,9 +283,18 @@ export class SmallBlob {
       }
     }
     
-    // Update position
-    this.x += this.vx * deltaTime;
-    this.y += this.vy * deltaTime;
+    // Apply pull force if being pulled by blob hairs
+    if (this.isBeingPulled) {
+      const pullSpeed = 0.08; // Speed at which creature is pulled (pixels per millisecond)
+      this.x += this.pullForceX * pullSpeed * deltaTime;
+      this.y += this.pullForceY * pullSpeed * deltaTime;
+      // Clear pull force after applying (will be set again next frame if still grabbing)
+      this.clearPullForce();
+    } else {
+      // Normal movement
+      this.x += this.vx * deltaTime;
+      this.y += this.vy * deltaTime;
+    }
     
     // Ensure we never touch edges (bounce back if we do)
     if (this.x - this.radius < 0) {
@@ -311,26 +367,19 @@ export class SmallBlob {
       points.push({ x, y });
     }
 
-    // Draw blob shape with inner shadow color from main blob
+    // Draw blob shape with size-based colors
     this.drawBlobShape(ctx, points);
     
-    // Background color lightened by 15% from inner shadow (#727282 -> #878795)
-    const fillR = parseInt('87', 16);
-    const fillG = parseInt('87', 16);
-    const fillB = parseInt('95', 16);
-    const fillColor = `#${fillR.toString(16).padStart(2, '0')}${fillG.toString(16).padStart(2, '0')}${fillB.toString(16).padStart(2, '0')}`;
+    // Use stored colors (calculated once in constructor based on size)
+    const fillColor = `#${this.fillR.toString(16).padStart(2, '0')}${this.fillG.toString(16).padStart(2, '0')}${this.fillB.toString(16).padStart(2, '0')}`;
     
     ctx.fillStyle = fillColor;
     ctx.fill();
     
-    // Draw border with slightly lighter version for visibility
+    // Draw border with stored darker color
     this.drawBlobShape(ctx, points);
     
-    // Border color: restored to original #7a7a8a
-    const borderR = parseInt('7a', 16);
-    const borderG = parseInt('7a', 16);
-    const borderB = parseInt('8a', 16);
-    const borderColor = `#${borderR.toString(16).padStart(2, '0')}${borderG.toString(16).padStart(2, '0')}${borderB.toString(16).padStart(2, '0')}`;
+    const borderColor = `#${this.borderR.toString(16).padStart(2, '0')}${this.borderG.toString(16).padStart(2, '0')}${this.borderB.toString(16).padStart(2, '0')}`;
     
     ctx.strokeStyle = borderColor;
     ctx.lineWidth = 1.5;

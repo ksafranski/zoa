@@ -90,6 +90,9 @@ export class Game {
   private update(deltaTime: number): void {
     this.blob.update(deltaTime);
     
+    // Apply hair pull forces to creatures
+    this.blob.applyHairPullForces(this.smallBlobs);
+    
     const mainBlobRef = {
       getX: () => this.blob.getX(),
       getY: () => this.blob.getY(),
@@ -100,7 +103,7 @@ export class Game {
     for (const smallBlob of this.smallBlobs) {
       smallBlob.update(deltaTime, this.smallBlobs, mainBlobRef);
       
-      // Check for collisions with main blob
+      // Check for collisions with main blob (when creature touches blob edge)
       if (!smallBlob.shouldRemove() && smallBlob.isCollidingWith(mainBlobRef)) {
         // Calculate score based on creature size on a scale of 1-10
         // Creatures range from 3px (smallest) to 9px (largest) radius
@@ -110,7 +113,7 @@ export class Game {
         const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
         this.score += clampedPoints;
         
-        // Start fade-out
+        // Start fade-out immediately when touching blob edge
         smallBlob.startFadeOut();
       }
     }
@@ -125,9 +128,9 @@ export class Game {
       this.canvas.width, 0,  // Start at upper right
       0, this.canvas.height  // End at lower left
     );
-    // Background colors lightened by ~10%
-    gradient.addColorStop(0, '#a6a6b4');  // Light grey-blue at upper right (10% lighter)
-    gradient.addColorStop(1, '#8d8d9b');  // Lighter dark grey-blue at lower left (10% lighter)
+    // Background gradient with bright light blue tones
+    gradient.addColorStop(0, '#B0E5F5');  // Bright sky blue at upper right
+    gradient.addColorStop(1, '#D0F0FA');  // Very light blue at lower left
     this.ctx.fillStyle = gradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
@@ -136,8 +139,8 @@ export class Game {
       smallBlob.render(this.ctx);
     }
     
-    // Draw blob
-    this.blob.render(this.ctx);
+    // Draw blob with creature interaction for hairs
+    this.blob.renderWithCreatures(this.ctx, this.smallBlobs);
     
     // Draw score in upper-right corner
     this.ctx.save();
