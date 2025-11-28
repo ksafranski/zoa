@@ -1,11 +1,13 @@
 import { Blob } from './blob';
 import { SmallBlob } from './smallBlob';
+import { InchWorm } from './inchWorm';
 
 export class Game {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private blob: Blob;
   private smallBlobs: SmallBlob[] = [];
+  private inchWorms: InchWorm[] = [];
   private animationFrameId: number | null = null;
   private score: number = 0;
 
@@ -33,15 +35,11 @@ export class Game {
     const numSmallBlobs = 10 + Math.floor(Math.random() * 16); // 10 to 25
     const mainBlobRadius = this.blob.getRadius();
     
-    for (let i = 0; i < numSmallBlobs; i++) {
-      // Random position, ensuring they don't spawn too close to edges or main blob
-      const margin = mainBlobRadius * 2;
-      const x = margin + Math.random() * (this.canvas.width - margin * 2);
-      const y = margin + Math.random() * (this.canvas.height - margin * 2);
-      
+    // Helper function to spawn a creature at a valid position
+    const spawnCreature = (spawnX: number, spawnY: number, margin: number): { x: number; y: number } => {
       // Check if too close to main blob center
-      const dx = x - this.canvas.width / 2;
-      const dy = y - this.canvas.height / 2;
+      const dx = spawnX - this.canvas.width / 2;
+      const dy = spawnY - this.canvas.height / 2;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
       // If too close, try again with a different random position
@@ -57,11 +55,32 @@ export class Game {
         // Ensure within bounds
         const finalX = Math.max(margin, Math.min(this.canvas.width - margin, newX));
         const finalY = Math.max(margin, Math.min(this.canvas.height - margin, newY));
-        
-        this.smallBlobs.push(new SmallBlob(finalX, finalY, this.canvas.width, this.canvas.height, mainBlobRadius));
+        return { x: finalX, y: finalY };
       } else {
-        this.smallBlobs.push(new SmallBlob(x, y, this.canvas.width, this.canvas.height, mainBlobRadius));
+        return { x: spawnX, y: spawnY };
       }
+    };
+    
+    for (let i = 0; i < numSmallBlobs; i++) {
+      // Random position, ensuring they don't spawn too close to edges or main blob
+      const margin = mainBlobRadius * 2;
+      const x = margin + Math.random() * (this.canvas.width - margin * 2);
+      const y = margin + Math.random() * (this.canvas.height - margin * 2);
+      
+      const pos = spawnCreature(x, y, margin);
+      this.smallBlobs.push(new SmallBlob(pos.x, pos.y, this.canvas.width, this.canvas.height, mainBlobRadius));
+    }
+    
+    // Initialize inch worms (5-15 random number)
+    const numInchWorms = 5 + Math.floor(Math.random() * 11); // 5 to 15
+    for (let i = 0; i < numInchWorms; i++) {
+      // Random position, ensuring they don't spawn too close to edges or main blob
+      const margin = mainBlobRadius * 2;
+      const x = margin + Math.random() * (this.canvas.width - margin * 2);
+      const y = margin + Math.random() * (this.canvas.height - margin * 2);
+      
+      const pos = spawnCreature(x, y, margin);
+      this.inchWorms.push(new InchWorm(pos.x, pos.y, this.canvas.width, this.canvas.height, mainBlobRadius));
     }
 
     // Handle clicks
@@ -78,6 +97,10 @@ export class Game {
     for (const smallBlob of this.smallBlobs) {
       smallBlob.setBounds(this.canvas.width, this.canvas.height);
     }
+    // Update bounds for all inch worms
+    for (const inchWorm of this.inchWorms) {
+      inchWorm.setBounds(this.canvas.width, this.canvas.height);
+    }
   }
 
   private handleClick(e: MouseEvent): void {
@@ -90,8 +113,26 @@ export class Game {
   private update(deltaTime: number): void {
     this.blob.update(deltaTime);
     
-    // Apply hair pull forces to creatures
-    this.blob.applyHairPullForces(this.smallBlobs);
+    // Combine all creatures for hair pull forces
+    const allCreatures = [
+      ...this.smallBlobs.map(b => ({
+        getX: () => b.getX(),
+        getY: () => b.getY(),
+        getRadius: () => b.getRadius(),
+        shouldRemove: () => b.shouldRemove(),
+        applyPullForce: (x: number, y: number) => b.applyPullForce(x, y)
+      })),
+      ...this.inchWorms.map(w => ({
+        getX: () => w.getX(),
+        getY: () => w.getY(),
+        getRadius: () => w.getRadius(),
+        shouldRemove: () => w.shouldRemove(),
+        applyPullForce: (x: number, y: number) => w.applyPullForce(x, y)
+      }))
+    ];
+    
+    // Apply hair pull forces to all creatures
+    this.blob.applyHairPullForces(allCreatures);
     
     const mainBlobRef = {
       getX: () => this.blob.getX(),
@@ -99,7 +140,23 @@ export class Game {
       getRadius: () => this.blob.getRadius()
     };
     
-    // Update all small blobs with avoidance information
+    // Combine all creatures for avoidance (as wrapper objects for inch worms)
+    const allCreaturesForAvoidance = [
+      ...this.smallBlobs.map(b => ({
+        getX: () => b.getX(),
+        getY: () => b.getY(),
+        getRadius: () => b.getRadius(),
+        shouldRemove: () => b.shouldRemove()
+      })),
+      ...this.inchWorms.map(w => ({
+        getX: () => w.getX(),
+        getY: () => w.getY(),
+        getRadius: () => w.getRadius(),
+        shouldRemove: () => w.shouldRemove()
+      }))
+    ];
+    
+    // Update all small blobs with avoidance information (pass actual SmallBlob array)
     for (const smallBlob of this.smallBlobs) {
       smallBlob.update(deltaTime, this.smallBlobs, mainBlobRef);
       
@@ -118,8 +175,27 @@ export class Game {
       }
     }
     
+    // Update all inch worms with avoidance information (pass wrapper array)
+    for (const inchWorm of this.inchWorms) {
+      inchWorm.update(deltaTime, allCreaturesForAvoidance, mainBlobRef);
+      
+      // Check for collisions with main blob (when creature touches blob edge)
+      if (!inchWorm.shouldRemove() && inchWorm.isCollidingWith(mainBlobRef)) {
+        // Calculate score based on creature size on a scale of 1-10
+        // Use same scoring system as small blobs
+        const radius = inchWorm.getRadius();
+        const points = Math.round(1.5 * radius - 3.5);
+        const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
+        this.score += clampedPoints;
+        
+        // Start fade-out immediately when touching blob edge
+        inchWorm.startFadeOut();
+      }
+    }
+    
     // Remove faded-out creatures
     this.smallBlobs = this.smallBlobs.filter(blob => !blob.shouldRemove());
+    this.inchWorms = this.inchWorms.filter(worm => !worm.shouldRemove());
   }
 
   private render(): void {
@@ -134,13 +210,32 @@ export class Game {
     this.ctx.fillStyle = gradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // Draw small blobs first (so main blob appears on top)
+    // Draw small blobs and inch worms first (so main blob appears on top)
     for (const smallBlob of this.smallBlobs) {
       smallBlob.render(this.ctx);
     }
+    for (const inchWorm of this.inchWorms) {
+      inchWorm.render(this.ctx);
+    }
+    
+    // Combine all creatures for blob rendering
+    const allCreaturesForRender = [
+      ...this.smallBlobs.map(b => ({
+        getX: () => b.getX(),
+        getY: () => b.getY(),
+        getRadius: () => b.getRadius(),
+        shouldRemove: () => b.shouldRemove()
+      })),
+      ...this.inchWorms.map(w => ({
+        getX: () => w.getX(),
+        getY: () => w.getY(),
+        getRadius: () => w.getRadius(),
+        shouldRemove: () => w.shouldRemove()
+      }))
+    ];
     
     // Draw blob with creature interaction for hairs
-    this.blob.renderWithCreatures(this.ctx, this.smallBlobs);
+    this.blob.renderWithCreatures(this.ctx, allCreaturesForRender);
     
     // Draw score in upper-right corner
     this.ctx.save();

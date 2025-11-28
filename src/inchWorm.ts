@@ -1,0 +1,434 @@
+export class InchWorm {
+  private x: number;
+  private y: number;
+  private vx: number = 0;
+  private vy: number = 0;
+  private radius: number; // Base radius (width)
+  private length: number; // Length of the worm (longer than width)
+  private speed: number; // Constant speed, relative to size
+  private maxWidth: number;
+  private maxHeight: number;
+  private morphTime: number = 0;
+  private directionChangeTimer: number = 0;
+  private directionChangeInterval: number = 2000 + Math.random() * 3000; // Change direction every 2-5 seconds
+  private fadeOutTimer: number = 0; // Timer for fade-out animation
+  private isFadingOut: boolean = false;
+  private baseSpeed: number; // Store original speed
+  private hasBeenCaught: boolean = false; // Track if already caught to prevent multiple scoring
+  private currentSpeed: number; // Current speed (can be boosted when avoiding)
+  private pullForceX: number = 0; // External pull force X component
+  private pullForceY: number = 0; // External pull force Y component
+  private isBeingPulled: boolean = false; // Track if being pulled by blob hairs
+  private fillR: number; // Fill color red component
+  private fillG: number; // Fill color green component
+  private fillB: number; // Fill color blue component
+  private borderR: number; // Border color red component
+  private borderG: number; // Border color green component
+  private borderB: number; // Border color blue component
+  private expansionPhase: number = 0; // 0 to 1, controls expansion/collapse cycle
+  private expansionSpeed: number; // Speed of expansion/collapse animation
+  private previousMovementAngle: number = 0; // Track previous movement angle for turn detection
+  private smoothedMovementAngle: number = 0; // Smoothly interpolated angle for rendering
+  private isTurning: boolean = false; // Track if currently turning
+  private turnThreshold: number = Math.PI / 30; // ~6 degrees - threshold for detecting turns
+
+  constructor(x: number, y: number, maxWidth: number, maxHeight: number, mainBlobRadius: number) {
+    this.x = x;
+    this.y = y;
+    this.maxWidth = maxWidth;
+    this.maxHeight = maxHeight;
+    
+    // Size: 15-35% of main blob (base radius) - slightly bigger
+    const sizeRatio = 0.15 + Math.random() * 0.2; // 0.15 to 0.35
+    this.radius = mainBlobRadius * sizeRatio;
+    
+    // Length is 3x the width (3:1 aspect ratio)
+    this.length = this.radius * 3; // 3:1 ratio (length:width)
+    
+    // Lighter, more green color
+    this.fillR = parseInt('A0', 16);  // 160 (lighter)
+    this.fillG = parseInt('B8', 16);  // 184 (more green, lighter)
+    this.fillB = parseInt('A8', 16);  // 168 (lighter)
+    
+    // Calculate border color (darker version)
+    this.borderR = Math.max(0, this.fillR - 30);
+    this.borderG = Math.max(0, this.fillG - 30);
+    this.borderB = Math.max(0, this.fillB - 30);
+    
+    // Speed: base speed relative to size (larger = faster)
+    // Same speed logic as SmallBlob
+    const baseSpeed = 0.01;
+    const speedRange = 0.005;
+    const sizeFactor = (this.radius - mainBlobRadius * 0.1) / (mainBlobRadius * 0.2); // 0 to 1
+    this.baseSpeed = baseSpeed + speedRange * sizeFactor;
+    this.currentSpeed = this.baseSpeed;
+    this.speed = this.currentSpeed;
+    
+    // Expansion speed - faster expansion when moving faster
+    this.expansionSpeed = 0.003 + Math.random() * 0.002; // Random speed variation
+    
+    // Initialize random direction
+    const angle = Math.random() * Math.PI * 2;
+    this.vx = Math.cos(angle) * this.speed;
+    this.vy = Math.sin(angle) * this.speed;
+    this.previousMovementAngle = angle;
+    this.smoothedMovementAngle = angle;
+  }
+
+  public setBounds(maxWidth: number, maxHeight: number): void {
+    this.maxWidth = maxWidth;
+    this.maxHeight = maxHeight;
+  }
+
+  public getX(): number {
+    return this.x;
+  }
+
+  public getY(): number {
+    return this.y;
+  }
+
+  public getRadius(): number {
+    // Return the larger dimension for collision detection
+    return Math.max(this.radius, this.length);
+  }
+
+  public isCollidingWith(mainBlob: { getX: () => number; getY: () => number; getRadius: () => number }): boolean {
+    if (this.hasBeenCaught) return false; // Already caught, don't detect collision again
+    const dx = mainBlob.getX() - this.x;
+    const dy = mainBlob.getY() - this.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    const combinedRadius = this.getRadius() + mainBlob.getRadius();
+    return distance < combinedRadius;
+  }
+
+  public startFadeOut(): void {
+    this.hasBeenCaught = true; // Mark as caught to prevent multiple scoring
+    this.isFadingOut = true;
+    this.fadeOutTimer = 0;
+  }
+
+  public getFadeOutProgress(): number {
+    if (!this.isFadingOut) return 1.0;
+    const fadeDuration = 200; // 200ms fade out (same as SmallBlob)
+    return Math.max(0, 1.0 - (this.fadeOutTimer / fadeDuration));
+  }
+
+  public shouldRemove(): boolean {
+    return this.isFadingOut && this.fadeOutTimer >= 200; // Remove after fade completes
+  }
+
+  public applyPullForce(pullX: number, pullY: number): void {
+    this.pullForceX = pullX;
+    this.pullForceY = pullY;
+    this.isBeingPulled = true;
+  }
+
+  public clearPullForce(): void {
+    this.pullForceX = 0;
+    this.pullForceY = 0;
+    this.isBeingPulled = false;
+  }
+
+  public update(deltaTime: number, otherCreatures: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>, mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
+    // Don't update if fading out
+    if (this.isFadingOut) {
+      this.fadeOutTimer += deltaTime;
+      return;
+    }
+
+    // Update morphing animation time
+    this.morphTime += deltaTime * 0.001;
+    
+    // Calculate current movement angle
+    const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+    let currentMovementAngle: number;
+    if (currentSpeed > 0.001) {
+      currentMovementAngle = Math.atan2(this.vy, this.vx);
+    } else {
+      currentMovementAngle = this.previousMovementAngle;
+    }
+    
+    // Detect if turning (angle change exceeds threshold)
+    let angleDiff = currentMovementAngle - this.previousMovementAngle;
+    // Normalize angle difference to -PI to PI
+    while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
+    while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
+    
+    this.isTurning = Math.abs(angleDiff) > this.turnThreshold;
+    
+    // Smoothly interpolate movement angle for rendering
+    const angleSmoothingFactor = 0.15; // How quickly to rotate (lower = smoother but slower)
+    let smoothedAngleDiff = currentMovementAngle - this.smoothedMovementAngle;
+    // Normalize angle difference
+    while (smoothedAngleDiff > Math.PI) smoothedAngleDiff -= 2 * Math.PI;
+    while (smoothedAngleDiff < -Math.PI) smoothedAngleDiff += 2 * Math.PI;
+    this.smoothedMovementAngle += smoothedAngleDiff * angleSmoothingFactor;
+    // Normalize smoothed angle
+    while (this.smoothedMovementAngle > Math.PI) this.smoothedMovementAngle -= 2 * Math.PI;
+    while (this.smoothedMovementAngle < -Math.PI) this.smoothedMovementAngle += 2 * Math.PI;
+    
+    // Update expansion phase based on movement speed, but pause during turns
+    if (currentSpeed > 0.001 && !this.isTurning) {
+      // Expansion speed scales with movement speed
+      const speedFactor = Math.min(currentSpeed / this.baseSpeed, 2.0); // Normalize to 0-2x
+      this.expansionPhase += deltaTime * this.expansionSpeed * speedFactor;
+      // Keep phase between 0 and 2*PI (full cycle: expand -> collapse -> expand)
+      if (this.expansionPhase >= Math.PI * 2) {
+        this.expansionPhase -= Math.PI * 2;
+      }
+    }
+    // When turning, keep expansion phase constant (don't update it)
+    
+    // Update previous movement angle
+    this.previousMovementAngle = currentMovementAngle;
+    
+    // Check for nearby entities to avoid (same logic as SmallBlob)
+    const avoidanceRadius = this.radius * 4; // Detection radius for other creatures
+    const mainBlobAvoidanceRadius = 100; // 100px threshold for main blob
+    const blobMaxSpeed = 0.06; // Blob's max speed
+    const maxAvoidanceSpeed = blobMaxSpeed * 2; // 2x blob's max speed (0.12)
+    let avoidanceX = 0;
+    let avoidanceY = 0;
+    let hasAvoidance = false;
+    
+    // Avoid other creatures
+    for (const other of otherCreatures) {
+      if (other.shouldRemove()) continue; // Skip fading out creatures
+      
+      const dx = other.getX() - this.x;
+      const dy = other.getY() - this.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      
+      // Skip self by checking if distance is very small (same position)
+      if (distance < 0.1) continue;
+      
+      // If too close, add avoidance vector
+      if (distance < avoidanceRadius && distance > 0) {
+        // Normalize and invert (point away from other creature)
+        const avoidanceStrength = (avoidanceRadius - distance) / avoidanceRadius; // Stronger when closer
+        avoidanceX -= (dx / distance) * avoidanceStrength;
+        avoidanceY -= (dy / distance) * avoidanceStrength;
+        hasAvoidance = true;
+      }
+    }
+    
+    // Avoid main blob with dynamic speed boost
+    if (mainBlob) {
+      const dx = mainBlob.getX() - this.x;
+      const dy = mainBlob.getY() - this.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      
+      // If within 100px, activate avoidance and speed boost based on proximity
+      if (distance < mainBlobAvoidanceRadius && distance > 0) {
+        const avoidanceStrength = (mainBlobAvoidanceRadius - distance) / mainBlobAvoidanceRadius;
+        avoidanceX -= (dx / distance) * avoidanceStrength;
+        avoidanceY -= (dy / distance) * avoidanceStrength;
+        hasAvoidance = true;
+        
+        // Speed scales with proximity: closer = faster, up to 2x blob max speed
+        const proximityFactor = 1.0 - (distance / mainBlobAvoidanceRadius); // 0 at 100px, 1 at 0px
+        this.currentSpeed = this.baseSpeed + (maxAvoidanceSpeed - this.baseSpeed) * proximityFactor;
+        this.speed = this.currentSpeed;
+      } else {
+        // Not avoiding blob, return to base speed
+        this.currentSpeed = this.baseSpeed;
+        this.speed = this.currentSpeed;
+      }
+    } else {
+      // No main blob, return to base speed
+      this.currentSpeed = this.baseSpeed;
+      this.speed = this.currentSpeed;
+    }
+    
+    // Update direction change timer
+    this.directionChangeTimer += deltaTime;
+    
+    // Check if we need to change direction (randomly, near edges, or for avoidance)
+    const margin = this.getRadius() + 5; // Safety margin from edges
+    const nearLeftEdge = this.x - margin < 0;
+    const nearRightEdge = this.x + margin > this.maxWidth;
+    const nearTopEdge = this.y - margin < 0;
+    const nearBottomEdge = this.y + margin > this.maxHeight;
+    
+    const nearEdge = nearLeftEdge || nearRightEdge || nearTopEdge || nearBottomEdge;
+    
+    // Change direction if near edge, avoidance needed, or timer expired
+    if (nearEdge || hasAvoidance || this.directionChangeTimer >= this.directionChangeInterval) {
+      // Calculate current direction angle
+      const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      let currentAngle: number;
+      if (currentSpeed > 0.001) {
+        currentAngle = Math.atan2(this.vy, this.vx);
+      } else {
+        // If not moving, use a random starting angle
+        currentAngle = Math.random() * Math.PI * 2;
+      }
+      
+      // Change direction (maximum 90 degrees from current)
+      let newAngle: number;
+      
+      if (hasAvoidance) {
+        // Prioritize avoidance - turn away from nearby entities
+        const avoidanceAngle = Math.atan2(avoidanceY, avoidanceX);
+        
+        // Calculate angle difference (normalized to -PI to PI)
+        let angleDiff = avoidanceAngle - currentAngle;
+        while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
+        while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
+        
+        // Clamp to maximum 90 degrees (±π/2)
+        const maxTurn = Math.PI / 2; // 90 degrees
+        angleDiff = Math.max(-maxTurn, Math.min(maxTurn, angleDiff));
+        
+        newAngle = currentAngle + angleDiff;
+      } else if (nearEdge) {
+        // When near edge, choose direction away from edges
+        let awayX = 0;
+        let awayY = 0;
+        
+        if (nearLeftEdge) awayX += 1;
+        if (nearRightEdge) awayX -= 1;
+        if (nearTopEdge) awayY += 1;
+        if (nearBottomEdge) awayY -= 1;
+        
+        // Calculate desired angle away from edge
+        const desiredAngle = Math.atan2(awayY, awayX);
+        
+        // Calculate angle difference (normalized to -PI to PI)
+        let angleDiff = desiredAngle - currentAngle;
+        while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
+        while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
+        
+        // Clamp to maximum 90 degrees (±π/2)
+        const maxTurn = Math.PI / 2; // 90 degrees
+        angleDiff = Math.max(-maxTurn, Math.min(maxTurn, angleDiff));
+        
+        newAngle = currentAngle + angleDiff;
+      } else {
+        // Random direction change within ±90 degrees
+        const maxTurn = Math.PI / 2; // 90 degrees
+        const randomOffset = (Math.random() - 0.5) * 2 * maxTurn; // ±90 degrees
+        newAngle = currentAngle + randomOffset;
+      }
+      
+      this.vx = Math.cos(newAngle) * this.speed;
+      this.vy = Math.sin(newAngle) * this.speed;
+      
+      // Reset timer and set new interval (only if timer expired, not for avoidance)
+      if (this.directionChangeTimer >= this.directionChangeInterval) {
+        this.directionChangeTimer = 0;
+        this.directionChangeInterval = 2000 + Math.random() * 3000;
+      }
+    }
+    
+    // Apply pull force if being pulled by blob hairs
+    if (this.isBeingPulled) {
+      const pullSpeed = 0.08; // Speed at which creature is pulled (pixels per millisecond)
+      this.x += this.pullForceX * pullSpeed * deltaTime;
+      this.y += this.pullForceY * pullSpeed * deltaTime;
+      // Clear pull force after applying (will be set again next frame if still grabbing)
+      this.clearPullForce();
+    } else {
+      // Normal movement
+      this.x += this.vx * deltaTime;
+      this.y += this.vy * deltaTime;
+    }
+    
+    // Ensure we never touch edges (bounce back if we do)
+    if (this.x - this.getRadius() < 0) {
+      this.x = this.getRadius();
+      this.vx = Math.abs(this.vx); // Ensure moving right
+    }
+    if (this.x + this.getRadius() > this.maxWidth) {
+      this.x = this.maxWidth - this.getRadius();
+      this.vx = -Math.abs(this.vx); // Ensure moving left
+    }
+    if (this.y - this.getRadius() < 0) {
+      this.y = this.getRadius();
+      this.vy = Math.abs(this.vy); // Ensure moving down
+    }
+    if (this.y + this.getRadius() > this.maxHeight) {
+      this.y = this.maxHeight - this.getRadius();
+      this.vy = -Math.abs(this.vy); // Ensure moving up
+    }
+  }
+
+  public render(ctx: CanvasRenderingContext2D): void {
+    // Set opacity based on fade-out state
+    const savedAlpha = ctx.globalAlpha;
+    const fadeProgress = this.getFadeOutProgress();
+    ctx.globalAlpha = fadeProgress;
+    
+    // Use smoothed movement angle for rendering (prevents blinking)
+    const movementAngle = this.smoothedMovementAngle;
+    
+    // Calculate expansion factor - more obvious variation (0.85 to 1.15)
+    // More pronounced expansion/collapse animation
+    // Use sine wave: sin(phase) goes from -1 to 1, so we map it to 0.85-1.15
+    const expansionFactor = 0.85 + (Math.sin(this.expansionPhase) + 1) / 2 * 0.3; // 0.85 to 1.15
+    
+    // Current length varies with expansion (longer when expanded, shorter when collapsed)
+    const currentLength = this.length * expansionFactor;
+    // Current width varies inversely (narrower when expanded, thicker when collapsed)
+    // When expansionFactor = 1.15 (expanded), width should be narrower
+    // When expansionFactor = 0.85 (collapsed), width should be thicker
+    // Map expansionFactor (0.85-1.15) to width factor (1.15-0.85) - inverse relationship
+    const widthFactor = 2.0 - expansionFactor; // Maps 0.85->1.15, 1.0->1.0, 1.15->0.85
+    const currentWidth = this.radius * widthFactor;
+    
+    // Draw rounded rectangle with 3:1 aspect ratio aligned with movement direction
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(movementAngle);
+    
+    // Calculate dimensions for rounded rectangle (3:1 ratio)
+    const halfLength = currentLength / 2;
+    const halfWidth = currentWidth / 2;
+    const cornerRadius = halfWidth; // Radius equals half width for circular ends
+    
+    // Draw rounded rectangle with circular ends
+    ctx.beginPath();
+    
+    // Use roundRect if available (modern browsers), otherwise draw manually
+    if (ctx.roundRect) {
+      ctx.roundRect(-halfLength, -halfWidth, currentLength, currentWidth, cornerRadius);
+    } else {
+      // Manually draw rounded rectangle with circular ends
+      // Start at top-left corner (before the rounded end)
+      ctx.moveTo(-halfLength + cornerRadius, -halfWidth);
+      
+      // Top edge (straight line)
+      ctx.lineTo(halfLength - cornerRadius, -halfWidth);
+      
+      // Right rounded end (semicircle)
+      ctx.arc(halfLength - cornerRadius, 0, cornerRadius, -Math.PI / 2, Math.PI / 2, false);
+      
+      // Bottom edge (straight line)
+      ctx.lineTo(-halfLength + cornerRadius, halfWidth);
+      
+      // Left rounded end (semicircle)
+      ctx.arc(-halfLength + cornerRadius, 0, cornerRadius, Math.PI / 2, -Math.PI / 2, false);
+      
+      // Close path
+      ctx.closePath();
+    }
+    
+    // Fill with stored color
+    const fillColor = `#${this.fillR.toString(16).padStart(2, '0')}${this.fillG.toString(16).padStart(2, '0')}${this.fillB.toString(16).padStart(2, '0')}`;
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    
+    // Draw border with stored darker color
+    const borderColor = `#${this.borderR.toString(16).padStart(2, '0')}${this.borderG.toString(16).padStart(2, '0')}${this.borderB.toString(16).padStart(2, '0')}`;
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    
+    ctx.restore();
+    
+    // Restore alpha
+    ctx.globalAlpha = savedAlpha;
+  }
+}
+
