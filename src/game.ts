@@ -113,23 +113,8 @@ export class Game {
   private update(deltaTime: number): void {
     this.blob.update(deltaTime);
     
-    // Combine all creatures for hair pull forces
-    const allCreatures = [
-      ...this.smallBlobs.map(b => ({
-        getX: () => b.getX(),
-        getY: () => b.getY(),
-        getRadius: () => b.getRadius(),
-        shouldRemove: () => b.shouldRemove(),
-        applyPullForce: (x: number, y: number) => b.applyPullForce(x, y)
-      })),
-      ...this.inchWorms.map(w => ({
-        getX: () => w.getX(),
-        getY: () => w.getY(),
-        getRadius: () => w.getRadius(),
-        shouldRemove: () => w.shouldRemove(),
-        applyPullForce: (x: number, y: number) => w.applyPullForce(x, y)
-      }))
-    ];
+    // Combine all creatures for hair pull forces (pass actual instances, not wrappers)
+    const allCreatures: any[] = [...this.smallBlobs, ...this.inchWorms];
     
     // Apply hair pull forces to all creatures
     this.blob.applyHairPullForces(allCreatures);
@@ -160,17 +145,21 @@ export class Game {
     for (const smallBlob of this.smallBlobs) {
       smallBlob.update(deltaTime, this.smallBlobs, mainBlobRef);
       
-      // Check for collisions with main blob (when creature touches blob edge)
-      if (!smallBlob.shouldRemove() && smallBlob.isCollidingWith(mainBlobRef)) {
-        // Calculate score based on creature size on a scale of 1-10
-        // Creatures range from 3px (smallest) to 9px (largest) radius
-        // Map radius 3-9 to score 1-10: score = 1.5 * radius - 3.5
-        const radius = smallBlob.getRadius();
-        const points = Math.round(1.5 * radius - 3.5);
-        const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
-        this.score += clampedPoints;
+      // Check if creature is grabbed by 2+ hairs and is under the blob (completely consumed)
+      if (!smallBlob.shouldRemove() && this.blob.isCreatureGrabbed(smallBlob) && smallBlob.isUnderBlob(mainBlobRef)) {
+        // Only score once per creature
+        if (!smallBlob['hasBeenScored']) {
+          // Calculate score based on creature size on a scale of 1-10
+          // Creatures range from 3px (smallest) to 9px (largest) radius
+          // Map radius 3-9 to score 1-10: score = 1.5 * radius - 3.5
+          const radius = smallBlob.getRadius();
+          const points = Math.round(1.5 * radius - 3.5);
+          const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
+          this.score += clampedPoints;
+          smallBlob['hasBeenScored'] = true;
+        }
         
-        // Start fade-out immediately when touching blob edge
+        // Disappear instantly when completely under blob
         smallBlob.startFadeOut();
       }
     }
@@ -179,16 +168,20 @@ export class Game {
     for (const inchWorm of this.inchWorms) {
       inchWorm.update(deltaTime, allCreaturesForAvoidance, mainBlobRef);
       
-      // Check for collisions with main blob (when creature touches blob edge)
-      if (!inchWorm.shouldRemove() && inchWorm.isCollidingWith(mainBlobRef)) {
-        // Calculate score based on creature size on a scale of 1-10
-        // Use same scoring system as small blobs
-        const radius = inchWorm.getRadius();
-        const points = Math.round(1.5 * radius - 3.5);
-        const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
-        this.score += clampedPoints;
+      // Check if creature is grabbed by 2+ hairs and is under the blob (completely consumed)
+      if (!inchWorm.shouldRemove() && this.blob.isCreatureGrabbed(inchWorm) && inchWorm.isUnderBlob(mainBlobRef)) {
+        // Only score once per creature
+        if (!inchWorm['hasBeenScored']) {
+          // Calculate score based on creature size on a scale of 1-10
+          // Use same scoring system as small blobs
+          const radius = inchWorm.getRadius();
+          const points = Math.round(1.5 * radius - 3.5);
+          const clampedPoints = Math.max(1, Math.min(10, points)); // Clamp to 1-10
+          this.score += clampedPoints;
+          inchWorm['hasBeenScored'] = true;
+        }
         
-        // Start fade-out immediately when touching blob edge
+        // Disappear instantly when completely under blob
         inchWorm.startFadeOut();
       }
     }
@@ -210,32 +203,63 @@ export class Game {
     this.ctx.fillStyle = gradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // Draw small blobs and inch worms first (so main blob appears on top)
+    // Separate creatures into grabbed and not grabbed
+    const grabbedSmallBlobs: SmallBlob[] = [];
+    const notGrabbedSmallBlobs: SmallBlob[] = [];
     for (const smallBlob of this.smallBlobs) {
+      if (this.blob.isCreatureGrabbed(smallBlob)) {
+        grabbedSmallBlobs.push(smallBlob);
+      } else {
+        notGrabbedSmallBlobs.push(smallBlob);
+      }
+    }
+    
+    const grabbedInchWorms: InchWorm[] = [];
+    const notGrabbedInchWorms: InchWorm[] = [];
+    for (const inchWorm of this.inchWorms) {
+      if (this.blob.isCreatureGrabbed(inchWorm)) {
+        grabbedInchWorms.push(inchWorm);
+      } else {
+        notGrabbedInchWorms.push(inchWorm);
+      }
+    }
+    
+    // Draw grabbed creatures first (below the blob)
+    for (const smallBlob of grabbedSmallBlobs) {
       smallBlob.render(this.ctx);
     }
-    for (const inchWorm of this.inchWorms) {
+    for (const inchWorm of grabbedInchWorms) {
       inchWorm.render(this.ctx);
     }
     
-    // Combine all creatures for blob rendering
-    const allCreaturesForRender = [
-      ...this.smallBlobs.map(b => ({
-        getX: () => b.getX(),
-        getY: () => b.getY(),
-        getRadius: () => b.getRadius(),
-        shouldRemove: () => b.shouldRemove()
-      })),
-      ...this.inchWorms.map(w => ({
-        getX: () => w.getX(),
-        getY: () => w.getY(),
-        getRadius: () => w.getRadius(),
-        shouldRemove: () => w.shouldRemove()
-      }))
-    ];
+    // Combine all creatures for blob rendering (pass actual instances)
+    const allCreaturesForRender = [...this.smallBlobs, ...this.inchWorms];
     
     // Draw blob with creature interaction for hairs
     this.blob.renderWithCreatures(this.ctx, allCreaturesForRender);
+    
+    // Draw non-grabbed creatures on top
+    for (const smallBlob of notGrabbedSmallBlobs) {
+      smallBlob.render(this.ctx);
+    }
+    for (const inchWorm of notGrabbedInchWorms) {
+      inchWorm.render(this.ctx);
+    }
+    
+    // Draw vignette effect (radial gradient with darker edges)
+    const centerX = this.canvas.width / 2;
+    const centerY = this.canvas.height / 2;
+    const maxRadius = Math.sqrt(centerX * centerX + centerY * centerY);
+    const vignetteGradient = this.ctx.createRadialGradient(
+      centerX, centerY, 0,  // Start at center, radius 0
+      centerX, centerY, maxRadius  // End at edges
+    );
+    // Transparent in center, transition to dark at 60%, even darker at edges
+    vignetteGradient.addColorStop(0, 'rgba(0, 0, 0, 0)');  // Fully transparent at center
+    vignetteGradient.addColorStop(0.6, 'rgba(0, 0, 0, 0.15)');  // Dark color at 60%
+    vignetteGradient.addColorStop(1, 'rgba(0, 0, 0, 0.35)');  // Even darker at edges (35% opacity)
+    this.ctx.fillStyle = vignetteGradient;
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     
     // Draw score in upper-right corner
     this.ctx.save();

@@ -1165,7 +1165,148 @@ export class Blob {
     this.drawHairs(ctx, points, []);
   }
 
-  public applyHairPullForces(smallBlobs: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean; applyPullForce: (x: number, y: number) => void }>): void {
+  /**
+   * Check if a creature is being grabbed by at least 2 hairs
+   */
+  public isCreatureGrabbed(creature: any): boolean {
+    const grabStates = this.hairGrabStates.get(creature);
+    return grabStates !== undefined && grabStates.length >= 2;
+  }
+
+  /**
+   * Update grab states for creatures near hairs
+   */
+  private updateGrabStates(blobPoints: { x: number; y: number }[], smallBlobs: Array<any>, hairLength: number, hairSpacing: number, grabRadius: number): void {
+    // Calculate total perimeter length
+    let totalPerimeter = 0;
+    for (let i = 0; i < blobPoints.length; i++) {
+      const p1 = blobPoints[i];
+      const p2 = blobPoints[(i + 1) % blobPoints.length];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      totalPerimeter += Math.sqrt(dx * dx + dy * dy);
+    }
+    
+    // Calculate number of hairs based on spacing
+    const numHairs = Math.floor(totalPerimeter / hairSpacing);
+    const maxHairsPerCreature = 2;
+    
+    // Clear old grab states for creatures that are gone
+    const activeCreatures = new Set(smallBlobs.filter(c => !c.shouldRemove()));
+    for (const [creature] of this.hairGrabStates.entries()) {
+      if (!activeCreatures.has(creature)) {
+        this.hairGrabStates.delete(creature);
+      }
+    }
+    
+    // Collect all hair positions
+    const hairPositions: Array<{ index: number; baseX: number; baseY: number; outwardX: number; outwardY: number }> = [];
+    let currentDistance = 0;
+    let hairIndex = 0;
+    
+    for (let i = 0; i < blobPoints.length && hairIndex < numHairs; i++) {
+      const p1 = blobPoints[i];
+      const p2 = blobPoints[(i + 1) % blobPoints.length];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const segmentLength = Math.sqrt(dx * dx + dy * dy);
+      
+      while (currentDistance < segmentLength && hairIndex < numHairs) {
+        const t = currentDistance / segmentLength;
+        const baseX = p1.x + dx * t;
+        const baseY = p1.y + dy * t;
+        
+        const centerDx = baseX - this.x;
+        const centerDy = baseY - this.y;
+        const centerDist = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
+        const outwardX = centerDx / centerDist;
+        const outwardY = centerDy / centerDist;
+        
+        hairPositions.push({ index: hairIndex, baseX, baseY, outwardX, outwardY });
+        
+        currentDistance += hairSpacing;
+        hairIndex++;
+      }
+      
+      currentDistance -= segmentLength;
+    }
+    
+    // Assign hairs to creatures
+    for (const creature of smallBlobs) {
+      if (creature.shouldRemove()) continue;
+      
+      const creatureX = creature.getX();
+      const creatureY = creature.getY();
+      const creatureRadius = creature.getRadius();
+      
+      // Find distances from all hairs to this creature
+      const hairDistances: Array<{ hair: typeof hairPositions[0]; distance: number }> = [];
+      
+      for (const hair of hairPositions) {
+        const dxToCreature = creatureX - hair.baseX;
+        const dyToCreature = creatureY - hair.baseY;
+        const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
+        
+        if (distToCreature < grabRadius + creatureRadius) {
+          hairDistances.push({ hair, distance: distToCreature });
+        }
+      }
+      
+      // Sort by distance and take closest 2
+      hairDistances.sort((a, b) => a.distance - b.distance);
+      const assignedHairs = hairDistances.slice(0, maxHairsPerCreature);
+      
+      // Update grab states for assigned hairs
+      if (assignedHairs.length > 0) {
+        if (!this.hairGrabStates.has(creature)) {
+          this.hairGrabStates.set(creature, []);
+        }
+        
+        const grabStates = this.hairGrabStates.get(creature)!;
+        const assignedIndices = new Set(assignedHairs.map(ah => ah.hair.index));
+        
+        // Remove hairs no longer assigned
+        for (let i = grabStates.length - 1; i >= 0; i--) {
+          if (!assignedIndices.has(grabStates[i].hairIndex)) {
+            grabStates.splice(i, 1);
+          }
+        }
+        
+        // Add or update assigned hairs
+        for (const assigned of assignedHairs) {
+          const existingState = grabStates.find(s => s.hairIndex === assigned.hair.index);
+          const targetX = creatureX;
+          const targetY = creatureY;
+          
+          if (existingState) {
+            // Update target smoothly
+            existingState.targetX = targetX;
+            existingState.targetY = targetY;
+            existingState.baseX = assigned.hair.baseX;
+            existingState.baseY = assigned.hair.baseY;
+          } else {
+            // Initialize new grab state with current position
+            const defaultEndX = assigned.hair.baseX + assigned.hair.outwardX * hairLength;
+            const defaultEndY = assigned.hair.baseY + assigned.hair.outwardY * hairLength;
+            grabStates.push({
+              hairIndex: assigned.hair.index,
+              baseX: assigned.hair.baseX,
+              baseY: assigned.hair.baseY,
+              targetX: targetX,
+              targetY: targetY,
+              currentX: defaultEndX,
+              currentY: defaultEndY
+            });
+          }
+        }
+      } else {
+        // No hairs assigned, remove grab state
+        this.hairGrabStates.delete(creature);
+      }
+    }
+  }
+
+  public applyHairPullForces(smallBlobs: Array<any>): void {
     // Generate blob shape points to check hair positions
     const points: { x: number; y: number }[] = [];
     
@@ -1181,11 +1322,14 @@ export class Blob {
       points.push({ x, y });
     }
     
-    const hairLength = 11;
+    const hairLength = 13; // Increased from 9 to reach further
     const hairSpacing = 10;
-    const grabRadius = hairLength * 2; // Detection radius based on hair length
+    const grabRadius = hairLength * 2.5; // Detection radius
     
-    // Track pull forces for each creature
+    // Update grab states here so they're available before rendering
+    this.updateGrabStates(points, smallBlobs, hairLength, hairSpacing, grabRadius);
+    
+    // Apply pull forces based on grab states
     const creaturePulls = new Map<any, { x: number; y: number; strength: number }>();
     
     // Calculate total perimeter length
@@ -1274,7 +1418,7 @@ export class Blob {
     }
   }
 
-  public renderWithCreatures(ctx: CanvasRenderingContext2D, smallBlobs: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>): void {
+  public renderWithCreatures(ctx: CanvasRenderingContext2D, smallBlobs: Array<any>): void {
     // Generate amoeba shape points
     const points: { x: number; y: number }[] = [];
     
@@ -1430,8 +1574,8 @@ export class Blob {
   /**
    * Draw wiggling hairs around the blob perimeter with creature grabbing
    */
-  private drawHairs(ctx: CanvasRenderingContext2D, blobPoints: { x: number; y: number }[], smallBlobs: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>): void {
-    const hairLength = 11; // Extend 11px out (reduced from 15 for shorter hairs)
+  private drawHairs(ctx: CanvasRenderingContext2D, blobPoints: { x: number; y: number }[], smallBlobs: Array<any>): void {
+    const hairLength = 13; // Increased from 9px to reach further
     const hairSpacing = 10; // Spaced 10px apart
     const hairColor = '#488898'; // Muted teal, matching border
     
@@ -1451,127 +1595,15 @@ export class Blob {
     // Calculate number of hairs based on spacing
     const numHairs = Math.floor(totalPerimeter / hairSpacing);
     
-    // First pass: Identify creatures and assign 2 closest hairs to each
-    const grabRadius = hairLength * 2; // Detection radius for grabbing (30px)
-    const maxHairsPerCreature = 2; // Maximum hairs per creature
+    // Use increased grab radius for better reach
+    const grabRadius = hairLength * 2.5;
     
-    // Clear old grab states for creatures that are gone
-    const activeCreatures = new Set(smallBlobs.filter(c => !c.shouldRemove()));
-    for (const [creature] of this.hairGrabStates.entries()) {
-      if (!activeCreatures.has(creature)) {
-        this.hairGrabStates.delete(creature);
-      }
-    }
+    // Update grab states (already done in applyHairPullForces, but do it again in case rendering happens first)
+    this.updateGrabStates(blobPoints, smallBlobs, hairLength, hairSpacing, grabRadius);
     
-    // Collect all hair positions and distances to creatures
-    const hairPositions: Array<{ index: number; baseX: number; baseY: number; outwardX: number; outwardY: number }> = [];
+    // Draw hairs with smooth interpolation
     let currentDistance = 0;
     let hairIndex = 0;
-    
-    for (let i = 0; i < blobPoints.length && hairIndex < numHairs; i++) {
-      const p1 = blobPoints[i];
-      const p2 = blobPoints[(i + 1) % blobPoints.length];
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const segmentLength = Math.sqrt(dx * dx + dy * dy);
-      
-      while (currentDistance < segmentLength && hairIndex < numHairs) {
-        const t = currentDistance / segmentLength;
-        const baseX = p1.x + dx * t;
-        const baseY = p1.y + dy * t;
-        
-        const centerDx = baseX - this.x;
-        const centerDy = baseY - this.y;
-        const centerDist = Math.sqrt(centerDx * centerDx + centerDy * centerDy);
-        const outwardX = centerDx / centerDist;
-        const outwardY = centerDy / centerDist;
-        
-        hairPositions.push({ index: hairIndex, baseX, baseY, outwardX, outwardY });
-        
-        currentDistance += hairSpacing;
-        hairIndex++;
-      }
-      
-      currentDistance -= segmentLength;
-    }
-    
-    // Assign hairs to creatures (2-3 closest hairs per creature)
-    for (const creature of smallBlobs) {
-      if (creature.shouldRemove()) continue;
-      
-      const creatureX = creature.getX();
-      const creatureY = creature.getY();
-      const creatureRadius = creature.getRadius();
-      
-      // Find distances from all hairs to this creature
-      const hairDistances: Array<{ hair: typeof hairPositions[0]; distance: number }> = [];
-      
-      for (const hair of hairPositions) {
-        const dxToCreature = creatureX - hair.baseX;
-        const dyToCreature = creatureY - hair.baseY;
-        const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
-        
-        if (distToCreature < grabRadius + creatureRadius) {
-          hairDistances.push({ hair, distance: distToCreature });
-        }
-      }
-      
-      // Sort by distance and take closest 2
-      hairDistances.sort((a, b) => a.distance - b.distance);
-      const assignedHairs = hairDistances.slice(0, maxHairsPerCreature);
-      
-      // Update grab states for assigned hairs
-      if (assignedHairs.length > 0) {
-        if (!this.hairGrabStates.has(creature)) {
-          this.hairGrabStates.set(creature, []);
-        }
-        
-        const grabStates = this.hairGrabStates.get(creature)!;
-        const assignedIndices = new Set(assignedHairs.map(ah => ah.hair.index));
-        
-        // Remove hairs no longer assigned
-        for (let i = grabStates.length - 1; i >= 0; i--) {
-          if (!assignedIndices.has(grabStates[i].hairIndex)) {
-            grabStates.splice(i, 1);
-          }
-        }
-        
-        // Add or update assigned hairs
-        for (const assigned of assignedHairs) {
-          const existingState = grabStates.find(s => s.hairIndex === assigned.hair.index);
-          const targetX = creatureX;
-          const targetY = creatureY;
-          
-          if (existingState) {
-            // Update target smoothly
-            existingState.targetX = targetX;
-            existingState.targetY = targetY;
-            existingState.baseX = assigned.hair.baseX;
-            existingState.baseY = assigned.hair.baseY;
-          } else {
-            // Initialize new grab state with current position
-            const defaultEndX = assigned.hair.baseX + assigned.hair.outwardX * hairLength;
-            const defaultEndY = assigned.hair.baseY + assigned.hair.outwardY * hairLength;
-            grabStates.push({
-              hairIndex: assigned.hair.index,
-              baseX: assigned.hair.baseX,
-              baseY: assigned.hair.baseY,
-              targetX: targetX,
-              targetY: targetY,
-              currentX: defaultEndX,
-              currentY: defaultEndY
-            });
-          }
-        }
-      } else {
-        // No hairs assigned, remove grab state
-        this.hairGrabStates.delete(creature);
-      }
-    }
-    
-    // Second pass: Draw hairs with smooth interpolation
-    currentDistance = 0;
-    hairIndex = 0;
     
     for (let i = 0; i < blobPoints.length && hairIndex < numHairs; i++) {
       const p1 = blobPoints[i];

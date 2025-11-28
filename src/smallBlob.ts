@@ -101,12 +101,19 @@ export class SmallBlob {
   }
 
   public isCollidingWith(mainBlob: { getX: () => number; getY: () => number; getRadius: () => number }): boolean {
-    if (this.hasBeenCaught) return false; // Already caught, don't detect collision again
     const dx = mainBlob.getX() - this.x;
     const dy = mainBlob.getY() - this.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
     const combinedRadius = this.radius + mainBlob.getRadius();
     return distance < combinedRadius;
+  }
+  
+  public isUnderBlob(mainBlob: { getX: () => number; getY: () => number; getRadius: () => number }): boolean {
+    const dx = mainBlob.getX() - this.x;
+    const dy = mainBlob.getY() - this.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    // Consider creature "under" blob if it's within the blob's radius (not just touching edge)
+    return distance < mainBlob.getRadius() * 0.8;
   }
 
   public startFadeOut(): void {
@@ -117,12 +124,12 @@ export class SmallBlob {
 
   public getFadeOutProgress(): number {
     if (!this.isFadingOut) return 1.0;
-    const fadeDuration = 200; // 200ms fade out (faster fade)
+    const fadeDuration = 1; // Instant disappear (1ms)
     return Math.max(0, 1.0 - (this.fadeOutTimer / fadeDuration));
   }
 
   public shouldRemove(): boolean {
-    return this.isFadingOut && this.fadeOutTimer >= 200; // Remove after fade completes (faster)
+    return this.isFadingOut && this.fadeOutTimer >= 1; // Remove instantly
   }
 
   public applyPullForce(pullX: number, pullY: number): void {
