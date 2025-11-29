@@ -422,7 +422,7 @@ export class Worm {
     // Set opacity based on fade-out state
     const savedAlpha = ctx.globalAlpha;
     const fadeProgress = this.getFadeOutProgress();
-    ctx.globalAlpha = 0.75 * fadeProgress; // 75% opacity for slight transparency
+    ctx.globalAlpha = savedAlpha * 0.75 * fadeProgress; // 75% opacity for slight transparency, multiplied by any parent alpha
     
     // Use smoothed movement angle for rendering (prevents blinking)
     const movementAngle = this.smoothedMovementAngle;

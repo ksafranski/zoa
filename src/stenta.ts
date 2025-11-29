@@ -1205,7 +1205,7 @@ export class Stenta {
   public render(ctx: CanvasRenderingContext2D): void {
     const savedAlpha = ctx.globalAlpha;
     const fadeProgress = this.getFadeOutProgress();
-    ctx.globalAlpha = 0.75 * fadeProgress;
+    ctx.globalAlpha = savedAlpha * 0.75 * fadeProgress; // Multiply by parent alpha for proper fade effects
     
     const movementAngle = this.smoothedMovementAngle;
     

@@ -14,6 +14,19 @@ export class Game {
   private particles: Particle[] = [];
   private animationFrameId: number | null = null;
   private score: number = 0;
+  
+  // Depth progression system
+  private depthLevel: number = 0; // Current depth level (0 = surface)
+  private initialCreatureCount: number = 0; // Total creatures at start of depth
+  private consumedCreatureCount: number = 0; // Creatures consumed at this depth
+  private isTransitioning: boolean = false; // Whether currently in transition
+  private transitionTimer: number = 0; // Timer for transition animation
+  private transitionDuration: number = 1000; // 1 second for transition
+  private transitionCreatures: Array<{ 
+    type: 'germ' | 'worm' | 'stenta'; 
+    fadeProgress: number; // 0 to 1 for fade in animation (0 = invisible, 1 = full opacity)
+    creature: Germ | Worm | Stenta;
+  }> = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -107,8 +120,15 @@ export class Game {
       this.particles.push(new Particle(x, y, this.canvas.width, this.canvas.height));
     }
 
+    // Initialize depth tracking
+    this.initialCreatureCount = this.germs.length + this.worms.length + this.stentas.length;
+    this.consumedCreatureCount = 0;
+
     // Handle clicks
     this.canvas.addEventListener('click', (e) => this.handleClick(e));
+    
+    // Handle keyboard shortcuts (for testing)
+    window.addEventListener('keydown', (e) => this.handleKeyDown(e));
   }
 
   private resize(): void {
@@ -142,7 +162,254 @@ export class Game {
     this.zoa.setTarget(x, y);
   }
 
+  private handleKeyDown(e: KeyboardEvent): void {
+    // Spacebar: manually trigger depth transition (for testing)
+    if (e.code === 'Space' && !this.isTransitioning) {
+      e.preventDefault();
+      this.startDepthTransition();
+      console.log(`Manual depth transition triggered. Now at depth ${this.depthLevel}`);
+    }
+  }
+
+  /**
+   * Check if enough creatures have been consumed to trigger depth transition
+   */
+  private checkDepthTransition(): void {
+    if (this.isTransitioning) return;
+    
+    const currentTotalCreatures = this.germs.length + this.worms.length + this.stentas.length;
+    const actualConsumed = this.initialCreatureCount - currentTotalCreatures;
+    
+    // Trigger transition when 50% of initial creatures consumed
+    if (actualConsumed >= this.initialCreatureCount * 0.5) {
+      this.startDepthTransition();
+    }
+  }
+
+  /**
+   * Start the depth transition animation
+   */
+  private startDepthTransition(): void {
+    this.isTransitioning = true;
+    this.transitionTimer = 0;
+    this.depthLevel++;
+    
+    // Create transition creatures that will fade in during transition
+    this.transitionCreatures = [];
+    
+    // Base creature count matches initial level (17-44 creatures, ~30 average)
+    // Germs: 10-25, Worms: 5-15, Stentas: 2-4
+    const baseNumGerms = 10 + Math.floor(Math.random() * 16);
+    const baseNumWorms = 5 + Math.floor(Math.random() * 11);
+    const baseNumStentas = 2 + Math.floor(Math.random() * 3);
+    const baseNumCreatures = baseNumGerms + baseNumWorms + baseNumStentas;
+    
+    // Adjust based on depth (85% of previous level each time)
+    const spawnMultiplier = this.getDepthSpawnMultiplier();
+    const numTransitionCreatures = Math.max(1, Math.floor(baseNumCreatures * spawnMultiplier)); // At least 1 creature
+    
+    const mainZoaRadius = this.zoa.getRadius();
+    const mainZoaX = this.zoa.getX();
+    const mainZoaY = this.zoa.getY();
+    
+    // Helper function to spawn at a safe position away from Zoa
+    const spawnSafePosition = (margin: number): { x: number; y: number } => {
+      let attempts = 0;
+      const maxAttempts = 50;
+      
+      while (attempts < maxAttempts) {
+        const x = margin + Math.random() * (this.canvas.width - margin * 2);
+        const y = margin + Math.random() * (this.canvas.height - margin * 2);
+        
+        // Check if too close to main zoa center
+        const dx = x - mainZoaX;
+        const dy = y - mainZoaY;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        
+        // Must be at least 2.5x the zoa radius away
+        if (distance >= mainZoaRadius * 2.5) {
+          return { x, y };
+        }
+        
+        attempts++;
+      }
+      
+      // Fallback: spawn far from center
+      const angle = Math.random() * Math.PI * 2;
+      const minDistance = mainZoaRadius * 2.5;
+      const maxDistance = Math.min(this.canvas.width, this.canvas.height) / 2 - margin;
+      const dist = minDistance + Math.random() * (maxDistance - minDistance);
+      return {
+        x: mainZoaX + Math.cos(angle) * dist,
+        y: mainZoaY + Math.sin(angle) * dist
+      };
+    };
+    
+    for (let i = 0; i < numTransitionCreatures; i++) {
+      const type = Math.random() < 0.4 ? 'germ' : (Math.random() < 0.7 ? 'worm' : 'stenta');
+      
+      // Use appropriate margin based on creature type
+      const margin = type === 'stenta' ? mainZoaRadius * 3 : mainZoaRadius * 2;
+      const pos = spawnSafePosition(margin);
+      
+      let creature: Germ | Worm | Stenta;
+      
+      if (type === 'germ') {
+        creature = new Germ(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius);
+      } else if (type === 'worm') {
+        creature = new Worm(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius);
+      } else {
+        creature = new Stenta(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius);
+      }
+      
+      this.transitionCreatures.push({
+        type,
+        fadeProgress: 0, // Start fully transparent
+        creature
+      });
+    }
+  }
+
+  /**
+   * Update transition animation
+   */
+  private updateTransition(deltaTime: number): void {
+    if (!this.isTransitioning) return;
+    
+    this.transitionTimer += deltaTime;
+    const transitionProgress = Math.min(1, this.transitionTimer / this.transitionDuration);
+    
+    // Update transition creatures fade-in progress (simple linear fade from 0 to 1)
+    for (const tc of this.transitionCreatures) {
+      tc.fadeProgress = transitionProgress;
+      // Update creatures so they continue moving during transition
+      tc.creature.update(deltaTime, [], null);
+    }
+    
+    // End transition
+    if (transitionProgress >= 1) {
+      this.endDepthTransition();
+    }
+  }
+
+  /**
+   * Get the current transition progress (0 to 1), or 0 if not transitioning
+   */
+  private getTransitionProgress(): number {
+    if (!this.isTransitioning) return 0;
+    return Math.min(1, this.transitionTimer / this.transitionDuration);
+  }
+
+  /**
+   * End the depth transition and add creatures to game
+   */
+  private endDepthTransition(): void {
+    this.isTransitioning = false;
+    this.transitionTimer = 0;
+    
+    // Remove all old creatures (they've faded out completely)
+    this.germs = [];
+    this.worms = [];
+    this.stentas = [];
+    
+    // Add ALL transition creatures to game (spawn rate was already applied when creating them)
+    for (const tc of this.transitionCreatures) {
+      if (tc.type === 'germ') {
+        this.germs.push(tc.creature as Germ);
+      } else if (tc.type === 'worm') {
+        this.worms.push(tc.creature as Worm);
+      } else {
+        this.stentas.push(tc.creature as Stenta);
+      }
+    }
+    
+    this.transitionCreatures = [];
+    
+    // Reset tracking for new depth
+    this.initialCreatureCount = this.germs.length + this.worms.length + this.stentas.length;
+    this.consumedCreatureCount = 0;
+  }
+
+  /**
+   * Get spawn multiplier based on depth (reduces creature count as you go deeper)
+   * Each level has about 85% of the previous level's population (15% reduction per level)
+   */
+  private getDepthSpawnMultiplier(): number {
+    // Surface (depth 0): 100%
+    // Depth 1: 85%
+    // Depth 2: 72%
+    // Depth 3: 61%
+    // Depth 4: 52%
+    // Depth 5: 44%
+    // Depth 6: 37%
+    // etc. (exponential decay)
+    return Math.pow(0.85, this.depthLevel);
+  }
+
+  /**
+   * Get creature opacity multiplier based on depth
+   * Returns separate values for old creatures (fade out) and new creatures (constant)
+   */
+  private getDepthOpacityMultiplier(): { oldCreatures: number; newCreatures: number } {
+    // Base opacity for this depth (60% minimum)
+    const baseOpacity = Math.max(0.6, 1 - (this.depthLevel * 0.08));
+    
+    if (this.isTransitioning) {
+      const transitionProgress = this.getTransitionProgress();
+      // Old creatures fade out from baseOpacity to 0
+      const oldCreatureOpacity = baseOpacity * (1 - transitionProgress);
+      // New creatures stay at constant baseOpacity (their fade-in is handled separately)
+      return { oldCreatures: oldCreatureOpacity, newCreatures: baseOpacity };
+    }
+    
+    // Not transitioning - both use same opacity
+    return { oldCreatures: baseOpacity, newCreatures: baseOpacity };
+  }
+
+  /**
+   * Get background darkness based on depth (interpolates during transition)
+   */
+  private getDepthDarkness(): { light: string; dark: string } {
+    // Base colors
+    const baseLightR = 0x2d;
+    const baseLightG = 0x32;
+    const baseLightB = 0x38;
+    
+    const baseDarkR = 0x20;
+    const baseDarkG = 0x23;
+    const baseDarkB = 0x27;
+    
+    // Calculate effective depth with smooth transition
+    let effectiveDepth = this.depthLevel;
+    if (this.isTransitioning) {
+      // During transition, interpolate from previous depth to current depth
+      const transitionProgress = this.getTransitionProgress();
+      effectiveDepth = (this.depthLevel - 1) + transitionProgress;
+    }
+    
+    // Darken by 8 units per depth level (gradual darkening)
+    const darkenAmount = effectiveDepth * 8;
+    
+    const lightR = Math.max(0, baseLightR - darkenAmount);
+    const lightG = Math.max(0, baseLightG - darkenAmount);
+    const lightB = Math.max(0, baseLightB - darkenAmount);
+    
+    const darkR = Math.max(0, baseDarkR - darkenAmount);
+    const darkG = Math.max(0, baseDarkG - darkenAmount);
+    const darkB = Math.max(0, baseDarkB - darkenAmount);
+    
+    return {
+      light: `rgb(${lightR}, ${lightG}, ${lightB})`,
+      dark: `rgb(${darkR}, ${darkG}, ${darkB})`
+    };
+  }
+
   private update(deltaTime: number): void {
+    // Update transition if active (but don't skip normal updates)
+    if (this.isTransitioning) {
+      this.updateTransition(deltaTime);
+    }
+    
     // Update particles
     for (const particle of this.particles) {
       particle.update(deltaTime);
@@ -303,23 +570,35 @@ export class Game {
     this.germs = this.germs.filter(germ => !germ.shouldRemove());
     this.worms = this.worms.filter(worm => !worm.shouldRemove());
     this.stentas = this.stentas.filter(stenta => !stenta.shouldRemove());
+    
+    // Check if we should transition to next depth
+    this.checkDepthTransition();
   }
 
   private render(): void {
-    // Clear canvas with gradient
+    // Clear canvas with gradient (darkens based on depth)
+    const depthColors = this.getDepthDarkness();
     const gradient = this.ctx.createLinearGradient(
       this.canvas.width, 0,  // Start at upper right
       0, this.canvas.height  // End at lower left
     );
-    // Background gradient with dark theme - base #2d3238 getting darker
-    gradient.addColorStop(0, '#2d3238');  // Base dark gray at upper right
-    gradient.addColorStop(1, '#202327');  // Darker gray at lower left
+    // Background gradient with dark theme - gets darker as you go deeper
+    gradient.addColorStop(0, depthColors.light);  // Lighter at upper right
+    gradient.addColorStop(1, depthColors.dark);   // Darker at lower left
     this.ctx.fillStyle = gradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     
     // Draw particles in the background (very faint dust)
     for (const particle of this.particles) {
       particle.render(this.ctx);
+    }
+
+    // Apply depth-based opacity to all creatures
+    const depthOpacity = this.getDepthOpacityMultiplier();
+    
+    // If transitioning, render transition creatures in the background
+    if (this.isTransitioning) {
+      this.renderTransitionCreatures(depthOpacity.newCreatures);
     }
 
     // Separate bacteria into grabbed and not grabbed
@@ -353,15 +632,26 @@ export class Game {
       }
     }
     
-    // Draw grabbed bacteria first (below the zoa)
+    // Draw grabbed bacteria first (below the zoa) with depth opacity
+    const savedAlpha = this.ctx.globalAlpha;
+    
     for (const germ of grabbedGerms) {
+      this.ctx.save();
+      this.ctx.globalAlpha = savedAlpha * depthOpacity.oldCreatures;
       germ.render(this.ctx);
+      this.ctx.restore();
     }
     for (const worm of grabbedWorms) {
+      this.ctx.save();
+      this.ctx.globalAlpha = savedAlpha * depthOpacity.oldCreatures;
       worm.render(this.ctx);
+      this.ctx.restore();
     }
     for (const stenta of grabbedStentas) {
+      this.ctx.save();
+      this.ctx.globalAlpha = savedAlpha * depthOpacity.oldCreatures;
       stenta.render(this.ctx);
+      this.ctx.restore();
     }
     
     // Combine all bacteria for zoa rendering (pass actual instances)
@@ -370,15 +660,24 @@ export class Game {
     // Draw zoa with bacterium interaction for hairs
     this.zoa.renderWithBacteria(this.ctx, allBacteriaForRender);
     
-    // Draw non-grabbed bacteria on top
+    // Draw non-grabbed bacteria on top with depth opacity
     for (const germ of notGrabbedGerms) {
+      this.ctx.save();
+      this.ctx.globalAlpha = savedAlpha * depthOpacity.oldCreatures;
       germ.render(this.ctx);
+      this.ctx.restore();
     }
     for (const worm of notGrabbedWorms) {
+      this.ctx.save();
+      this.ctx.globalAlpha = savedAlpha * depthOpacity.oldCreatures;
       worm.render(this.ctx);
+      this.ctx.restore();
     }
     for (const stenta of notGrabbedStentas) {
+      this.ctx.save();
+      this.ctx.globalAlpha = savedAlpha * depthOpacity.oldCreatures;
       stenta.render(this.ctx);
+      this.ctx.restore();
     }
     
     // Draw vignette effect (radial gradient with darker edges)
@@ -397,6 +696,22 @@ export class Game {
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     
     // Score is hidden - growth of zoa is the visual indicator of progress
+  }
+
+  /**
+   * Render transition creatures during depth transition
+   */
+  private renderTransitionCreatures(depthOpacity: number): void {
+    for (const tc of this.transitionCreatures) {
+      // Simple fade in from 0 to full opacity based on progress and depth
+      // The fadeProgress goes from 0 to 1, multiply by depth opacity
+      const fadeAlpha = tc.fadeProgress * depthOpacity;
+      
+      this.ctx.save();
+      this.ctx.globalAlpha = fadeAlpha;
+      tc.creature.render(this.ctx);
+      this.ctx.restore();
+    }
   }
 
   private gameLoop = (timestamp: number): void => {

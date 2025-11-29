@@ -453,7 +453,7 @@ export class Germ {
     // Set opacity based on fade-out state
     const savedAlpha = ctx.globalAlpha;
     const fadeProgress = this.getFadeOutProgress();
-    ctx.globalAlpha = 0.75 * fadeProgress; // 75% opacity for slight transparency
+    ctx.globalAlpha = savedAlpha * 0.75 * fadeProgress; // 75% opacity for slight transparency, multiplied by any parent alpha
     
     // Calculate size variation over time (smooth oscillation)
     const sizeVariation = 1.0 + Math.sin(this.morphTime * this.sizeVariationSpeed) * this.sizeVariationAmount;
