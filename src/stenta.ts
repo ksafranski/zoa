@@ -3,7 +3,7 @@ export class Stenta {
   private y: number;
   private vx: number = 0;
   private vy: number = 0;
-  private bodyRadius: number; // Base width/radius of body
+  public bodyRadius: number; // Base width/radius of body (public for game logic)
   private bodyLength: number; // Total length of body
   private frontRadius: number; // Radius of rounded front
   private tailLength: number; // Length of tail portion (back part that tapers)
@@ -53,6 +53,27 @@ export class Stenta {
   private swimmingWaveAmplitude: number = 0; // Amplitude of swimming wave
   private targetSwimmingWaveAmplitude: number = 0; // Target amplitude
   private hairPositions: Map<number, { currentX: number; currentY: number }> = new Map(); // Track smooth positions for each hair
+  private isBeingAttacked: boolean = false; // Whether the zoa is connected to the nucleus
+  // Shrink rate calculated to shrink completely in ~3 seconds
+  // bodyRadius starts at ~37 (mainBlobRadius * 1.47 where mainBlobRadius = 25)
+  // So shrinkRate = 37 / 3 ≈ 12.3 per second
+  private shrinkRate: number = 12.3; // Rate at which stenta shrinks when attacked (per second)
+  private massRemovedThisFrame: number = 0; // Mass removed this frame (for zoa growth calculation)
+  private connectionTimer: number = 0; // Timer to persist connection even if hairs move slightly away
+  private static readonly CONNECTION_PERSIST_TIME: number = 200; // Persist connection for 200ms even if hairs move away
+  public originalBodyRadius: number; // Store original size for reference (public for game logic)
+  private originalBodyLength: number; // Store original length
+  private nucleusMorphPhase1: number = 0; // Morphing phase for nucleus blob shape
+  private nucleusMorphPhase2: number = 0;
+  private nucleusMorphPhase3: number = 0;
+  private nucleusMorphSpeed1: number; // Speed of nucleus morphing
+  private nucleusMorphSpeed2: number;
+  private nucleusMorphSpeed3: number;
+  private nucleusMorphFrequency1: number; // Frequency of nucleus morphing waves
+  private nucleusMorphFrequency2: number;
+  private nucleusMorphFrequency3: number;
+  private nucleusMorphAmplitude: number = 0.15; // How much the nucleus can morph
+  private nucleusNumPoints: number = 12; // Number of points for blob shape
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number, mainBlobRadius: number) {
     this.x = x;
@@ -64,10 +85,12 @@ export class Stenta {
     // So stenta body radius is ~1.47 * mainBlobRadius (3x the largest worm radius)
     const sizeRatio = 1.47;
     this.bodyRadius = mainBlobRadius * sizeRatio;
+    this.originalBodyRadius = this.bodyRadius;
     
     // Total length including rounded front and pointed tail
     // Much longer and thinner - like a stretched Zoa
     this.bodyLength = this.bodyRadius * 4.5; // Very elongated
+    this.originalBodyLength = this.bodyLength;
     
     // Front radius (rounded front like Zoa) - make it more prominent
     this.frontRadius = this.bodyRadius * 0.8; // Rounded front, more like Zoa's circular shape
@@ -112,6 +135,17 @@ export class Stenta {
     this.morphFrequency2 = 3 + Math.random() * 2;
     this.morphFrequency3 = 1.5 + Math.random() * 1;
     
+    // Nucleus morphing parameters (random, independent of movement)
+    this.nucleusMorphPhase1 = Math.random() * Math.PI * 2;
+    this.nucleusMorphPhase2 = Math.random() * Math.PI * 2;
+    this.nucleusMorphPhase3 = Math.random() * Math.PI * 2;
+    this.nucleusMorphSpeed1 = 0.0015 + Math.random() * 0.001; // Random speeds for organic motion
+    this.nucleusMorphSpeed2 = 0.0012 + Math.random() * 0.0008;
+    this.nucleusMorphSpeed3 = 0.002 + Math.random() * 0.001;
+    this.nucleusMorphFrequency1 = 2 + Math.random() * 1.5; // Random frequencies
+    this.nucleusMorphFrequency2 = 3 + Math.random() * 2;
+    this.nucleusMorphFrequency3 = 4 + Math.random() * 2;
+    
     // Initialize random direction
     const angle = Math.random() * Math.PI * 2;
     this.vx = Math.cos(angle) * this.speed;
@@ -136,6 +170,55 @@ export class Stenta {
   public getRadius(): number {
     // Return the total size for collision detection
     return Math.max(this.frontRadius, this.bodyLength);
+  }
+
+  /**
+   * Get the nucleus position in world coordinates
+   * Returns the center point of the nucleus
+   */
+  public getNucleusPosition(): { x: number; y: number } {
+    const maxWidth = this.frontRadius * 0.5;
+    const nucleusRadius = maxWidth * 0.75;
+    const maxWidthT = 0.2; // Where maximum width occurs
+    const nucleusT = maxWidthT;
+    
+    // Calculate nucleus position in local coordinates
+    const frontMostX = this.bodyLength / 2;
+    const nucleusBaseX = frontMostX - nucleusT * this.bodyLength;
+    
+    // Apply swimming wave to nucleus position (same as body)
+    const waveLength = 0.7;
+    const wavePosition = nucleusT * Math.PI * 2 / waveLength;
+    const wavePhase = this.swimmingWavePhase - wavePosition;
+    const waveAmplitude = this.swimmingWaveAmplitude * this.bodyLength * 0.5;
+    const swimmingWave = Math.sin(wavePhase) * waveAmplitude;
+    
+    const localX = nucleusBaseX;
+    const localY = swimmingWave;
+    
+    // Transform to world coordinates
+    const cos = Math.cos(this.smoothedMovementAngle);
+    const sin = Math.sin(this.smoothedMovementAngle);
+    const worldX = this.x + localX * cos - localY * sin;
+    const worldY = this.y + localX * sin + localY * cos;
+    
+    return { x: worldX, y: worldY };
+  }
+
+  /**
+   * Get the nucleus radius (returns long radius for collision detection)
+   */
+  public getNucleusRadius(): number {
+    const maxWidth = this.frontRadius * 0.5;
+    const shortRadius = maxWidth * 0.75 * 0.65 * 0.7; // 35% smaller, then 30% width reduction (48.75% * 70% = 34.125% of maxWidth)
+    return shortRadius * 2; // Return long radius (twice as long as wide)
+  }
+
+  /**
+   * Get the stenta's movement angle (for elliptical collision detection)
+   */
+  public getMovementAngle(): number {
+    return this.smoothedMovementAngle;
   }
 
   // Get avoidance margin for a point - stronger near the head (front)
@@ -259,12 +342,12 @@ export class Stenta {
 
   public getFadeOutProgress(): number {
     if (!this.isFadingOut) return 1.0;
-    const fadeDuration = 1;
+    const fadeDuration = 1; // Instant disappear (1ms) - same as worms/germs
     return Math.max(0, 1.0 - (this.fadeOutTimer / fadeDuration));
   }
 
   public shouldRemove(): boolean {
-    return this.isFadingOut && this.fadeOutTimer >= 1;
+    return this.isFadingOut && this.fadeOutTimer >= 1; // Remove instantly (same as worms/germs)
   }
 
   public applyPullForce(pullX: number, pullY: number): void {
@@ -279,10 +362,102 @@ export class Stenta {
     this.isBeingPulled = false;
   }
 
+  /**
+   * Set whether the stenta is being attacked (connected to zoa nucleus)
+   */
+  public setBeingAttacked(attacked: boolean): void {
+    if (attacked) {
+      this.isBeingAttacked = true;
+      this.connectionTimer = Stenta.CONNECTION_PERSIST_TIME; // Reset timer when connection established
+    } else {
+      // Don't immediately stop - use timer to persist connection
+      // This prevents flickering if hairs move slightly away
+    }
+  }
+  
+  /**
+   * Get the mass removed this update cycle (for zoa growth)
+   * Returns the mass removed based on shrink amount
+   */
+  public getMassRemovedThisFrame(): number {
+    return this.massRemovedThisFrame;
+  }
+
+  /**
+   * Check if the stenta is being attacked
+   */
+  public isAttacked(): boolean {
+    return this.isBeingAttacked;
+  }
+  
+  /**
+   * Check if the stenta is small enough to be pulled in (30% of original size)
+   */
+  public isSmallEnoughToPull(): boolean {
+    if (!this.originalBodyRadius) return false;
+    return this.bodyRadius <= this.originalBodyRadius * 0.3;
+  }
+
   public update(deltaTime: number, otherCreatures: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>, mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
     if (this.isFadingOut) {
-      this.fadeOutTimer += deltaTime;
+      // Continue updating fade timer (deltaTime is in milliseconds, same as worms/germs)
+      this.fadeOutTimer += deltaTime; // Keep in milliseconds for instant removal
+      // Stop being attacked during fade out to prevent further shrinking
+      this.isBeingAttacked = false;
+      // Still update morphing for visual continuity during fade
+      this.morphTime += deltaTime * 0.001;
+      this.wavePhase += deltaTime * this.waveSpeed;
+      this.tailWavePhase += deltaTime * this.tailWaveSpeed;
+      this.morphPhase1 += deltaTime * this.morphSpeed1;
+      this.morphPhase2 += deltaTime * this.morphSpeed2;
+      this.morphPhase3 += deltaTime * this.morphSpeed3;
+      this.nucleusMorphPhase1 += deltaTime * this.nucleusMorphSpeed1;
+      this.nucleusMorphPhase2 += deltaTime * this.nucleusMorphSpeed2;
+      this.nucleusMorphPhase3 += deltaTime * this.nucleusMorphSpeed3;
       return;
+    }
+
+    // Update connection timer - persist connection for a short time even if hairs move away
+    if (this.connectionTimer > 0) {
+      this.connectionTimer -= deltaTime;
+      if (this.connectionTimer <= 0) {
+        // Timer expired - stop being attacked if not actively connected
+        // (will be reset if setBeingAttacked(true) is called)
+        this.isBeingAttacked = false;
+      }
+    }
+    
+    // Reset mass removed this frame
+    this.massRemovedThisFrame = 0;
+    
+    // Shrink if being attacked by zoa (continue shrinking as long as connected)
+    // Stop shrinking when it reaches 30% size - then it can be pulled in like worms/germs
+    if (this.isBeingAttacked && !this.isSmallEnoughToPull()) {
+      const shrinkAmount = this.shrinkRate * deltaTime * 0.001; // Convert to seconds
+      
+      // Calculate mass removed before shrinking (for zoa growth)
+      // Mass is approximated as radius^2 (area-based for 2D)
+      const oldRadius = this.bodyRadius;
+      const oldMass = oldRadius * oldRadius;
+      
+      // Shrink the stenta, but don't go below 30% of original size
+      const minSize = this.originalBodyRadius * 0.3;
+      const targetRadius = Math.max(minSize, this.bodyRadius - shrinkAmount);
+      
+      this.bodyRadius = targetRadius;
+      this.bodyLength = Math.max(this.originalBodyLength * 0.3, this.bodyLength - shrinkAmount * 4.5); // Maintain aspect ratio
+      this.frontRadius = this.bodyRadius * 0.8; // Maintain front radius ratio
+      
+      // Calculate mass removed (store for zoa to consume)
+      const newRadius = this.bodyRadius;
+      const newMass = newRadius * newRadius;
+      this.massRemovedThisFrame = oldMass - newMass;
+      
+      // Stop being attacked when we reach 30% size - switch to pull-in mode
+      if (this.bodyRadius <= minSize) {
+        this.isBeingAttacked = false;
+        this.connectionTimer = 0;
+      }
     }
 
     // Update morphing animation time
@@ -298,6 +473,11 @@ export class Stenta {
     this.morphPhase1 += deltaTime * this.morphSpeed1;
     this.morphPhase2 += deltaTime * this.morphSpeed2;
     this.morphPhase3 += deltaTime * this.morphSpeed3;
+    
+    // Update nucleus morphing phases (independent, random motion)
+    this.nucleusMorphPhase1 += deltaTime * this.nucleusMorphSpeed1;
+    this.nucleusMorphPhase2 += deltaTime * this.nucleusMorphSpeed2;
+    this.nucleusMorphPhase3 += deltaTime * this.nucleusMorphSpeed3;
     
     // Calculate current movement angle FIRST (needed for turning detection)
     const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
@@ -377,7 +557,7 @@ export class Stenta {
     const avoidanceRadius = this.bodyRadius * 3;
     const mainBlobAvoidanceRadius = 150; // Larger avoidance radius
     const blobMaxSpeed = 0.06;
-    const maxAvoidanceSpeed = blobMaxSpeed * 1.5; // Not as fast as smaller creatures
+    const maxAvoidanceSpeed = blobMaxSpeed * 1.5 * 0.7; // 30% slower evasion speed (was 1.5x, now 1.05x)
     let avoidanceX = 0;
     let avoidanceY = 0;
     let hasAvoidance = false;
@@ -756,6 +936,116 @@ export class Stenta {
       ctx.fillStyle = color;
       ctx.fill();
     }
+    
+    // Draw nucleus - positioned at the widest part of the body (around maxWidthT = 0.2 from front)
+    const maxWidth = this.frontRadius * 0.5;
+    const nucleusRadius = maxWidth * 0.75 * 0.65; // 35% smaller (75% * 65% = 48.75% of maxWidth)
+    const maxWidthT = 0.2; // Where maximum width occurs
+    const nucleusT = maxWidthT; // Position nucleus at widest point
+    
+    // Calculate nucleus position along the body
+    const nucleusBaseX = frontMostX - nucleusT * this.bodyLength;
+    
+    // Apply swimming wave to nucleus position (same as body)
+    const waveLength = 0.7;
+    const wavePosition = nucleusT * Math.PI * 2 / waveLength;
+    const wavePhase = this.swimmingWavePhase - wavePosition;
+    const waveAmplitude = this.swimmingWaveAmplitude * this.bodyLength * 0.5;
+    const swimmingWave = Math.sin(wavePhase) * waveAmplitude;
+    
+    const nucleusX = nucleusBaseX;
+    const nucleusY = swimmingWave; // Centerline of body
+    
+    // Nucleus color (current darker color)
+    const nucleusR = Math.max(0, this.fillR - 30);
+    const nucleusG = Math.max(0, this.fillG - 30);
+    const nucleusB = Math.max(0, this.fillB - 30);
+    
+    // Generate elongated blob-like nucleus shape with morphing (similar to stenta body)
+    // Elongated: twice as long as wide, aligned with body direction
+    const nucleusPoints: { x: number; y: number }[] = [];
+    const nucleusShortRadius = nucleusRadius * 0.7; // Short axis (perpendicular to body) - 30% smaller
+    const nucleusLongRadius = nucleusShortRadius * 2; // Long axis (along body direction) - twice as long as wide
+    
+    // Get body direction for alignment (in local coordinates, body extends along X axis)
+    // The nucleus is already in local coordinate space, so forward is +X direction
+    
+    for (let i = 0; i < this.nucleusNumPoints; i++) {
+      const angle = (i / this.nucleusNumPoints) * Math.PI * 2;
+      
+      // Use multiple sine waves with different frequencies and phases for organic morphing
+      const wave1 = Math.sin(this.nucleusMorphPhase1 + angle * this.nucleusMorphFrequency1) * 0.5;
+      const wave2 = Math.sin(this.nucleusMorphPhase2 + angle * this.nucleusMorphFrequency2) * 0.3;
+      const wave3 = Math.sin(this.nucleusMorphPhase3 + angle * this.nucleusMorphFrequency3) * 0.2;
+      
+      // Combine waves for organic variation
+      const morphOffset = (wave1 + wave2 + wave3) * this.nucleusMorphAmplitude;
+      
+      // Create elliptical shape: elongated along X axis (body direction)
+      // Use angle to determine position on ellipse
+      const cosAngle = Math.cos(angle);
+      const sinAngle = Math.sin(angle);
+      
+      // Calculate radius at this angle for ellipse
+      // For ellipse: r(θ) = ab / sqrt((b*cos(θ))² + (a*sin(θ))²)
+      // where a = long radius, b = short radius
+      const a = nucleusLongRadius;
+      const b = nucleusShortRadius;
+      const ellipseRadius = (a * b) / Math.sqrt((b * cosAngle) ** 2 + (a * sinAngle) ** 2);
+      
+      // Apply morphing offset (scale by short radius for proportional morphing)
+      const currentRadius = ellipseRadius + morphOffset * nucleusShortRadius;
+      
+      // Calculate position in local coordinates (elongated along X axis)
+      const localX = nucleusX + cosAngle * currentRadius;
+      const localY = nucleusY + sinAngle * currentRadius;
+      
+      nucleusPoints.push({ x: localX, y: localY });
+    }
+    
+    // Draw nucleus blob shape with translucent background
+    ctx.beginPath();
+    for (let i = 0; i < nucleusPoints.length; i++) {
+      const p1 = nucleusPoints[i];
+      const p2 = nucleusPoints[(i + 1) % nucleusPoints.length];
+      const p3 = nucleusPoints[(i + 2) % nucleusPoints.length];
+      
+      if (i === 0) {
+        ctx.moveTo(p1.x, p1.y);
+      }
+      
+      // Use quadratic curves for smooth organic shape (similar to zoa)
+      const cpX = p2.x;
+      const cpY = p2.y;
+      ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
+    }
+    ctx.closePath();
+    
+    const nucleusFillColor = `rgba(${nucleusR}, ${nucleusG}, ${nucleusB}, 0.2)`; // Translucent background
+    ctx.fillStyle = nucleusFillColor;
+    ctx.fill();
+    
+    // Draw nucleus border with current color (darker nucleus color)
+    ctx.beginPath();
+    for (let i = 0; i < nucleusPoints.length; i++) {
+      const p1 = nucleusPoints[i];
+      const p2 = nucleusPoints[(i + 1) % nucleusPoints.length];
+      const p3 = nucleusPoints[(i + 2) % nucleusPoints.length];
+      
+      if (i === 0) {
+        ctx.moveTo(p1.x, p1.y);
+      }
+      
+      const cpX = p2.x;
+      const cpY = p2.y;
+      ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
+    }
+    ctx.closePath();
+    
+    const nucleusBorderColor = `rgba(${nucleusR}, ${nucleusG}, ${nucleusB}, 0.8)`;
+    ctx.strokeStyle = nucleusBorderColor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
     
     // Draw border - one continuous shape
     ctx.beginPath();

@@ -32,6 +32,8 @@ export class Zoa {
   private dots: Array<{ relX: number; relY: number; radius: number; baseAngle: number; baseDistance: number }> = []; // Dots inside zoa with random movement
   private hairGrabStates: Map<any, Array<{ hairIndex: number; baseX: number; baseY: number; targetX: number; targetY: number; currentX: number; currentY: number }>> = new Map(); // Track which hairs are grabbing which bacteria
   private hairPositions: Map<number, { currentX: number; currentY: number }> = new Map(); // Track smooth positions for each hair
+  private static readonly BASE_HAIR_LENGTH: number = 13; // Starting hair length
+  private static readonly MAX_HAIR_LENGTH: number = Zoa.BASE_HAIR_LENGTH * 4; // Maximum hair length (4x starting length)
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number) {
     this.x = x;
@@ -288,6 +290,17 @@ export class Zoa {
         const smoothingFactor = 0.08; // Reduced from 0.15 for slower, smoother movement
         grabState.currentX += (grabState.targetX - grabState.currentX) * smoothingFactor;
         grabState.currentY += (grabState.targetY - grabState.currentY) * smoothingFactor;
+        
+        // Clamp grab state position to maximum hair length
+        const hairDx = grabState.currentX - grabState.baseX;
+        const hairDy = grabState.currentY - grabState.baseY;
+        const hairDistance = Math.sqrt(hairDx * hairDx + hairDy * hairDy);
+        if (hairDistance > Zoa.MAX_HAIR_LENGTH) {
+          const normalizedDx = hairDx / hairDistance;
+          const normalizedDy = hairDy / hairDistance;
+          grabState.currentX = grabState.baseX + normalizedDx * Zoa.MAX_HAIR_LENGTH;
+          grabState.currentY = grabState.baseY + normalizedDy * Zoa.MAX_HAIR_LENGTH;
+        }
       }
     }
     
@@ -1194,6 +1207,60 @@ export class Zoa {
   }
 
   /**
+   * Check if at least one hair is touching the nucleus of a stenta
+   * Made more forgiving - if hairs are close enough to the nucleus, consider it connected
+   */
+  public isStentaNucleusTouched(stenta: any): boolean {
+    const grabStates = this.hairGrabStates.get(stenta);
+    if (!grabStates || grabStates.length === 0) {
+      return false;
+    }
+
+    // Get nucleus position and radius
+    const nucleusPos = stenta.getNucleusPosition();
+    const nucleusLongRadius = stenta.getNucleusRadius(); // This returns long radius (2x short)
+    
+    // Make detection much more forgiving - use a larger touch radius
+    // This allows connection even if hairs aren't perfectly on the nucleus
+    const touchRadius = nucleusLongRadius * 2.5; // Much larger margin for easier detection (was 1.3)
+    
+    // Check if any hair can reach the nucleus
+    for (const grabState of grabStates) {
+      // Check multiple positions: base, current (smoothed), and target
+      const positionsToCheck = [
+        { x: grabState.baseX, y: grabState.baseY }, // Hair base position
+        { x: grabState.currentX, y: grabState.currentY }, // Current smoothed position
+        { x: grabState.targetX, y: grabState.targetY } // Target position (nucleus)
+      ];
+      
+      for (const pos of positionsToCheck) {
+        const dx = pos.x - nucleusPos.x;
+        const dy = pos.y - nucleusPos.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        
+        // Hair is touching if it's within the touch radius
+        if (distance <= touchRadius) {
+          return true;
+        }
+      }
+      
+      // Also check if the hair segment (from base to current/target) intersects the nucleus
+      // Check if nucleus is within MAX_HAIR_LENGTH of the hair base
+      const dxFromBase = nucleusPos.x - grabState.baseX;
+      const dyFromBase = nucleusPos.y - grabState.baseY;
+      const distFromBase = Math.sqrt(dxFromBase * dxFromBase + dyFromBase * dyFromBase);
+      
+      // If nucleus is within reachable distance from hair base, consider it touching
+      // Make this check more forgiving too
+      if (distFromBase <= Zoa.MAX_HAIR_LENGTH + touchRadius) {
+        return true;
+      }
+    }
+    
+    return false;
+  }
+
+  /**
    * Update grab states for bacteria near hairs
    */
   private updateGrabStates(zoaPoints: { x: number; y: number }[], bacteria: Array<any>, hairLength: number, hairSpacing: number, grabRadius: number): void {
@@ -1255,20 +1322,36 @@ export class Zoa {
     for (const bacterium of bacteria) {
       if (bacterium.shouldRemove()) continue;
       
-      const bacteriumX = bacterium.getX();
-      const bacteriumY = bacterium.getY();
-      const bacteriumRadius = bacterium.getRadius();
+      // Check if this is a stenta (has getNucleusPosition method)
+      const isStenta = typeof (bacterium as any).getNucleusPosition === 'function';
       
-      // Find distances from all hairs to this bacterium
+      let targetX: number;
+      let targetY: number;
+      let targetRadius: number;
+      
+      if (isStenta) {
+        // For stentas, target the nucleus instead of body center
+        const nucleusPos = (bacterium as any).getNucleusPosition();
+        targetX = nucleusPos.x;
+        targetY = nucleusPos.y;
+        targetRadius = (bacterium as any).getNucleusRadius();
+      } else {
+        // For regular bacteria, use body center
+        targetX = bacterium.getX();
+        targetY = bacterium.getY();
+        targetRadius = bacterium.getRadius();
+      }
+      
+      // Find distances from all hairs to this target (nucleus for stentas, center for others)
       const hairDistances: Array<{ hair: typeof hairPositions[0]; distance: number }> = [];
       
       for (const hair of hairPositions) {
-        const dxToBacterium = bacteriumX - hair.baseX;
-        const dyToBacterium = bacteriumY - hair.baseY;
-        const distToBacterium = Math.sqrt(dxToBacterium * dxToBacterium + dyToBacterium * dyToBacterium);
+        const dxToTarget = targetX - hair.baseX;
+        const dyToTarget = targetY - hair.baseY;
+        const distToTarget = Math.sqrt(dxToTarget * dxToTarget + dyToTarget * dyToTarget);
         
-        if (distToBacterium < grabRadius + bacteriumRadius) {
-          hairDistances.push({ hair, distance: distToBacterium });
+        if (distToTarget < grabRadius + targetRadius) {
+          hairDistances.push({ hair, distance: distToTarget });
         }
       }
       
@@ -1295,8 +1378,6 @@ export class Zoa {
         // Add or update assigned hairs
         for (const assigned of assignedHairs) {
           const existingState = grabStates.find(s => s.hairIndex === assigned.hair.index);
-          const targetX = bacteriumX;
-          const targetY = bacteriumY;
           
           if (existingState) {
             // Update target smoothly
@@ -1342,56 +1423,33 @@ export class Zoa {
       points.push({ x, y });
     }
     
-    const hairLength = 13; // Increased from 9 to reach further
+    const hairLength = Zoa.BASE_HAIR_LENGTH;
     const hairSpacing = 10;
-    const grabRadius = hairLength * 2.5; // Detection radius
+    const grabRadius = Zoa.MAX_HAIR_LENGTH; // Detection radius based on maximum hair reach
     
     // Update grab states here so they're available before rendering
     this.updateGrabStates(points, bacteria, hairLength, hairSpacing, grabRadius);
     
-    // Apply pull forces based on grab states
-    const bacteriumPulls = new Map<any, { x: number; y: number; strength: number }>();
-    
-    // Calculate total perimeter length
-    let totalPerimeter = 0;
-    for (let i = 0; i < points.length; i++) {
-      const p1 = points[i];
-      const p2 = points[(i + 1) % points.length];
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      totalPerimeter += Math.sqrt(dx * dx + dy * dy);
-    }
-    
-    const numHairs = Math.floor(totalPerimeter / hairSpacing);
-    let currentDistance = 0;
-    let hairIndex = 0;
-    
-    // Check each hair position for nearby creatures
-    for (let i = 0; i < points.length && hairIndex < numHairs; i++) {
-      const p1 = points[i];
-      const p2 = points[(i + 1) % points.length];
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const segmentLength = Math.sqrt(dx * dx + dy * dy);
+    // Apply pull forces only to bacteria that are actually being grabbed by hairs
+    // Only pull when at least 2 hairs are grabbing (same condition as isBacteriumGrabbed)
+    // Stentas are handled differently - they shrink instead of being pulled
+    for (const [bacterium, grabStates] of this.hairGrabStates.entries()) {
+      if (bacterium.shouldRemove()) continue;
       
-      while (currentDistance < segmentLength && hairIndex < numHairs) {
-        const t = currentDistance / segmentLength;
-        const baseX = p1.x + dx * t;
-        const baseY = p1.y + dy * t;
+      // Check if this is a stenta (has setBeingAttacked method)
+      const isStenta = typeof (bacterium as any).setBeingAttacked === 'function';
+      
+      if (isStenta) {
+        // Check if stenta is small enough to be pulled in (30% of original size)
+        const isSmallEnough = (bacterium as any).isSmallEnoughToPull ? (bacterium as any).isSmallEnoughToPull() : false;
         
-        // Check for nearby bacteria
-        for (const bacterium of bacteria) {
-          if (bacterium.shouldRemove()) continue;
-          
-          const bacteriumX = bacterium.getX();
-          const bacteriumY = bacterium.getY();
-          const bacteriumRadius = bacterium.getRadius();
-          
-          const dxToBacterium = bacteriumX - baseX;
-          const dyToBacterium = bacteriumY - baseY;
-          const distToBacterium = Math.sqrt(dxToBacterium * dxToBacterium + dyToBacterium * dyToBacterium);
-          
-          if (distToBacterium < grabRadius + bacteriumRadius && distToBacterium > 0) {
+        if (isSmallEnough) {
+          // When stenta is small enough, treat it like a regular bacterium
+          // Apply pull force when at least 2 hairs are grabbing (same as worms/germs)
+          if (grabStates.length >= 2) {
+            const bacteriumX = bacterium.getX();
+            const bacteriumY = bacterium.getY();
+            
             // Calculate pull direction (toward zoa center)
             const pullDirX = (this.x - bacteriumX);
             const pullDirY = (this.y - bacteriumY);
@@ -1401,41 +1459,56 @@ export class Zoa {
               const normalizedPullX = pullDirX / pullDist;
               const normalizedPullY = pullDirY / pullDist;
               
-              // Pull strength increases as bacterium gets closer to hairs
-              const maxGrabDist = grabRadius + bacteriumRadius;
-              const grabDistFactor = 1.0 - (distToBacterium / maxGrabDist);
+              // Pull strength based on number of hairs grabbing (more hairs = stronger pull)
+              // Normalize to 0-1 range, with 2 hairs = 0.5 strength, more hairs = stronger
+              const pullStrength = Math.min(1.0, 0.5 + (grabStates.length - 2) * 0.25);
               
-              // Accumulate pull forces
-              if (!bacteriumPulls.has(bacterium)) {
-                bacteriumPulls.set(bacterium, { x: 0, y: 0, strength: 0 });
-              }
-              const pull = bacteriumPulls.get(bacterium)!;
-              pull.x += normalizedPullX * grabDistFactor;
-              pull.y += normalizedPullY * grabDistFactor;
-              pull.strength = Math.max(pull.strength, grabDistFactor);
+              bacterium.applyPullForce(normalizedPullX, normalizedPullY);
             }
           }
+          // Stop attacking when small enough - switch to pull mode
+          (bacterium as any).setBeingAttacked(false);
+        } else {
+          // For large stentas, make detection very forgiving
+          // If hairs are assigned to the stenta, consider it connected
+          // This makes it easier to establish and maintain connection
+          if (grabStates.length >= 1) {
+            // At least one hair is assigned to the stenta - establish connection
+            // The connection will persist for a short time even if hairs move slightly
+            (bacterium as any).setBeingAttacked(true);
+          } else {
+            // No hairs assigned - let connection timer handle disconnection
+            // (don't immediately stop, let the timer in stenta handle it)
+          }
         }
-        
-        currentDistance += hairSpacing;
-        hairIndex++;
+      } else {
+        // For regular bacteria, apply pull force when at least 2 hairs are grabbing
+        if (grabStates.length >= 2) {
+          const bacteriumX = bacterium.getX();
+          const bacteriumY = bacterium.getY();
+          
+          // Calculate pull direction (toward zoa center)
+          const pullDirX = (this.x - bacteriumX);
+          const pullDirY = (this.y - bacteriumY);
+          const pullDist = Math.sqrt(pullDirX * pullDirX + pullDirY * pullDirY);
+          
+          if (pullDist > 0) {
+            const normalizedPullX = pullDirX / pullDist;
+            const normalizedPullY = pullDirY / pullDist;
+            
+            // Pull strength based on number of hairs grabbing (more hairs = stronger pull)
+            // Normalize to 0-1 range, with 2 hairs = 0.5 strength, more hairs = stronger
+            const pullStrength = Math.min(1.0, 0.5 + (grabStates.length - 2) * 0.25);
+            
+            bacterium.applyPullForce(normalizedPullX, normalizedPullY);
+          }
+        }
       }
-      
-      currentDistance -= segmentLength;
     }
     
-    // Apply pull forces to bacteria
-    for (const [bacterium, pull] of bacteriumPulls.entries()) {
-      if (pull.strength > 0.1) { // Only pull if significant grab strength
-        // Normalize accumulated pull direction
-        const pullMag = Math.sqrt(pull.x * pull.x + pull.y * pull.y);
-        if (pullMag > 0) {
-          const normalizedX = pull.x / pullMag;
-          const normalizedY = pull.y / pullMag;
-          bacterium.applyPullForce(normalizedX, normalizedY);
-        }
-      }
-    }
+    // Note: We don't immediately clear attack state for stentas here
+    // The connection timer in stenta will handle disconnection gracefully
+    // This prevents flickering if hairs temporarily move away
   }
 
   public renderWithBacteria(ctx: CanvasRenderingContext2D, bacteria: Array<any>): void {
@@ -1596,7 +1669,7 @@ export class Zoa {
    * Draw wiggling hairs around the zoa perimeter with bacterium grabbing
    */
   private drawHairs(ctx: CanvasRenderingContext2D, zoaPoints: { x: number; y: number }[], bacteria: Array<any>): void {
-    const hairLength = 13; // Increased from 9px to reach further
+    const hairLength = Zoa.BASE_HAIR_LENGTH;
     const hairSpacing = 10; // Spaced 10px apart
     const hairColor = '#A0C0E0'; // Darker blue for ghost effect, matching border
     
@@ -1616,8 +1689,8 @@ export class Zoa {
     // Calculate number of hairs based on spacing
     const numHairs = Math.floor(totalPerimeter / hairSpacing);
     
-    // Use increased grab radius for better reach
-    const grabRadius = hairLength * 2.5;
+    // Use maximum hair length as grab radius (hairs can reach up to 3x starting length)
+    const grabRadius = Zoa.MAX_HAIR_LENGTH;
     
     // Update grab states (already done in applyHairPullForces, but do it again in case rendering happens first)
     this.updateGrabStates(zoaPoints, bacteria, hairLength, hairSpacing, grabRadius);
@@ -1663,6 +1736,17 @@ export class Zoa {
             grabState.currentX += (grabState.targetX - grabState.currentX) * smoothingFactor;
             grabState.currentY += (grabState.targetY - grabState.currentY) * smoothingFactor;
             
+            // Clamp grab state position to maximum hair length
+            const hairDx = grabState.currentX - grabState.baseX;
+            const hairDy = grabState.currentY - grabState.baseY;
+            const hairDistance = Math.sqrt(hairDx * hairDx + hairDy * hairDy);
+            if (hairDistance > Zoa.MAX_HAIR_LENGTH) {
+              const normalizedDx = hairDx / hairDistance;
+              const normalizedDy = hairDy / hairDistance;
+              grabState.currentX = grabState.baseX + normalizedDx * Zoa.MAX_HAIR_LENGTH;
+              grabState.currentY = grabState.baseY + normalizedDy * Zoa.MAX_HAIR_LENGTH;
+            }
+            
             // Calculate grab direction from base to current position
             const dxToTarget = grabState.currentX - baseX;
             const dyToTarget = grabState.currentY - baseY;
@@ -1671,7 +1755,8 @@ export class Zoa {
             if (distToTarget > 0) {
               grabX = dxToTarget;
               grabY = dyToTarget;
-              grabStrength = Math.min(1.0, distToTarget / (hairLength * 1.3)); // Only extend 30% longer (was 1.5)
+              // Calculate grab strength based on distance relative to max hair length
+              grabStrength = Math.min(1.0, distToTarget / Zoa.MAX_HAIR_LENGTH);
             }
             break; // Only one bacterium per hair
           }
@@ -1772,6 +1857,18 @@ export class Zoa {
           // Force outward direction with safety margin
           targetHairEndX = baseX + outwardX * hairLength;
           targetHairEndY = baseY + outwardY * hairLength;
+        }
+        
+        // Clamp hair extension to maximum length (3x starting length)
+        const hairDx = targetHairEndX - baseX;
+        const hairDy = targetHairEndY - baseY;
+        const hairDistance = Math.sqrt(hairDx * hairDx + hairDy * hairDy);
+        if (hairDistance > Zoa.MAX_HAIR_LENGTH) {
+          // Clamp to maximum length while preserving direction
+          const normalizedDx = hairDx / hairDistance;
+          const normalizedDy = hairDy / hairDistance;
+          targetHairEndX = baseX + normalizedDx * Zoa.MAX_HAIR_LENGTH;
+          targetHairEndY = baseY + normalizedDy * Zoa.MAX_HAIR_LENGTH;
         }
         
         // Smooth interpolation toward target position

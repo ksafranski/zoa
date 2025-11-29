@@ -254,22 +254,49 @@ export class Game {
     for (const stenta of this.stentas) {
       stenta.update(deltaTime, stentaAvoidanceList, mainZoaRef);
       
+      // Check if stenta is being attacked (connected to nucleus via hairs)
+      // When attacked, it shrinks. When shrunk to 30%, it can be pulled in like worms/germs
+      if (!stenta.shouldRemove() && stenta.isAttacked()) {
+        // Get mass removed this frame and grow zoa by 25% of it
+        const massRemoved = (stenta as any).getMassRemovedThisFrame();
+        if (massRemoved > 0) {
+          // Mass is radius^2, so to add 25% of mass removed to zoa:
+          // newZoaMass = oldZoaMass + 0.25 * massRemoved
+          // newZoaRadius^2 = oldZoaRadius^2 + 0.25 * massRemoved
+          // newZoaRadius = sqrt(oldZoaRadius^2 + 0.25 * massRemoved)
+          // radiusIncrease = newZoaRadius - oldZoaRadius
+          const currentZoaRadius = this.zoa.getRadius();
+          const currentZoaMass = currentZoaRadius * currentZoaRadius;
+          const massToAdd = 0.25 * massRemoved;
+          const newZoaMass = currentZoaMass + massToAdd;
+          const newZoaRadius = Math.sqrt(newZoaMass);
+          const radiusIncrease = newZoaRadius - currentZoaRadius;
+          
+          // Grow the zoa by the calculated radius increase
+          if (radiusIncrease > 0) {
+            this.zoa.grow(radiusIncrease);
+          }
+        }
+      }
+      
+      // When stenta is small enough (30% size) and grabbed by 2+ hairs, pull it in
       // Check if stenta is grabbed by 2+ hairs and is under the zoa (completely consumed)
-      if (!stenta.shouldRemove() && this.zoa.isBacteriumGrabbed(stenta) && stenta.isUnderBlob(mainZoaRef)) {
+      if (!stenta.shouldRemove() && stenta.isSmallEnoughToPull() && this.zoa.isBacteriumGrabbed(stenta) && stenta.isUnderBlob(mainZoaRef)) {
         // Only score once per stenta
         if (!stenta.hasBeenScored) {
           // Stentas are worth more points due to their larger size (15-25 points)
-          const radius = stenta.getRadius();
-          const points = Math.round(radius * 0.3); // Scale based on size
+          const originalBodyRadius = (stenta as any).originalBodyRadius;
+          const radius = originalBodyRadius;
+          const points = Math.round(radius * 0.3); // Scale based on original size
           const clampedPoints = Math.max(15, Math.min(25, points)); // Clamp to 15-25
           this.score += clampedPoints;
           stenta.hasBeenScored = true;
           
-          // Grow the zoa more when consuming a stenta
+          // Grow the zoa more when consuming a stenta (final consumption bonus)
           this.zoa.grow(3.0);
         }
         
-        // Disappear instantly when completely under zoa
+        // Disappear instantly when completely under zoa (like worms/germs)
         stenta.startFadeOut();
       }
     }
