@@ -150,6 +150,19 @@ export class Germ {
     this.isBeingPulled = false;
   }
 
+  /**
+   * Shrink the germ when being consumed by a stenta
+   */
+  public shrink(amount: number): void {
+    const minRadius = 1.0; // Minimum radius before disappearing
+    this.radius = Math.max(minRadius, this.radius - amount);
+    
+    // If very small, mark for removal
+    if (this.radius <= minRadius) {
+      this.startFadeOut();
+    }
+  }
+
   public update(deltaTime: number, otherCreatures: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean; isPointNearBody?: ((x: number, y: number, margin: number) => boolean) | null; getAvoidanceMarginForPoint?: (x: number, y: number) => number }>, mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
     // Don't update if fading out
     if (this.isFadingOut) {
@@ -183,22 +196,31 @@ export class Germ {
       // Check if this is a stenta (has isPointNearBody method) - check against entire body
       const otherAsAny = other as any;
       if (otherAsAny.isPointNearBody && typeof otherAsAny.isPointNearBody === 'function') {
-        // For stentas, use stronger avoidance similar to zoa avoidance
-        // Get position-specific avoidance margin (stronger near head)
-        const stentaAvoidanceRadius = otherAsAny.getAvoidanceMarginForPoint 
-          ? otherAsAny.getAvoidanceMarginForPoint(this.x, this.y)
-          : 120; // Fallback to base margin
+        // For stentas, check if we're in their field of vision (being hunted)
+        // If we're being hunted, DON'T evade - stentas are predators!
+        const isBeingHunted = otherAsAny.isPointInFieldOfVision && 
+                              typeof otherAsAny.isPointInFieldOfVision === 'function' &&
+                              otherAsAny.isPointInFieldOfVision(this.x, this.y);
         
-        // Check if within avoidance radius (similar to zoa avoidance)
-        if (distance < stentaAvoidanceRadius && distance > 0) {
-          // Calculate avoidance strength similar to zoa avoidance
-          const avoidanceStrength = (stentaAvoidanceRadius - distance) / stentaAvoidanceRadius;
+        if (!isBeingHunted) {
+          // Only avoid stentas if NOT being hunted (outside field of vision)
+          // Get position-specific avoidance margin (stronger near head)
+          const stentaAvoidanceRadius = otherAsAny.getAvoidanceMarginForPoint 
+            ? otherAsAny.getAvoidanceMarginForPoint(this.x, this.y)
+            : 120; // Fallback to base margin
           
-          // Stronger avoidance vector (similar to zoa)
-          avoidanceX -= (dx / distance) * avoidanceStrength;
-          avoidanceY -= (dy / distance) * avoidanceStrength;
-          hasAvoidance = true;
+          // Check if within avoidance radius (similar to zoa avoidance)
+          if (distance < stentaAvoidanceRadius && distance > 0) {
+            // Calculate avoidance strength similar to zoa avoidance
+            const avoidanceStrength = (stentaAvoidanceRadius - distance) / stentaAvoidanceRadius;
+            
+            // Stronger avoidance vector (similar to zoa)
+            avoidanceX -= (dx / distance) * avoidanceStrength;
+            avoidanceY -= (dy / distance) * avoidanceStrength;
+            hasAvoidance = true;
+          }
         }
+        // If being hunted, don't add avoidance - let the stenta catch us!
       } else {
         // Standard circular avoidance for other creatures
         if (distance < avoidanceRadius && distance > 0) {

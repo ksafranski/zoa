@@ -240,19 +240,17 @@ export class Game {
       }
     }
     
-    // Stentas only avoid other stentas and the main blob (they're predators, not prey)
-    const stentaAvoidanceList = [
-      ...this.stentas.map(s => ({
-        getX: () => s.getX(),
-        getY: () => s.getY(),
-        getRadius: () => s.getRadius(),
-        shouldRemove: () => s.shouldRemove()
-      }))
+    // Stentas need access to all creatures (worms, germs, and other stentas)
+    // Pass actual instances so stentas can call shrink() method on prey
+    const allCreaturesForStenta: any[] = [
+      ...this.worms,  // Pass actual worm instances
+      ...this.germs,  // Pass actual germ instances
+      ...this.stentas // Pass actual stenta instances for avoidance
     ];
     
-    // Update all stentas with avoidance information (only other stentas, not worms/germs)
+    // Update all stentas with all creatures (they'll filter prey vs other stentas internally)
     for (const stenta of this.stentas) {
-      stenta.update(deltaTime, stentaAvoidanceList, mainZoaRef);
+      stenta.update(deltaTime, allCreaturesForStenta, mainZoaRef);
       
       // Check if stenta is being attacked (connected to nucleus via hairs)
       // When attacked, it shrinks. When shrunk to 30%, it can be pulled in like worms/germs
