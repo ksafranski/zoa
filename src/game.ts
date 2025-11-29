@@ -207,7 +207,7 @@ export class Game {
           germ.hasBeenScored = true;
           
           // Grow the zoa slightly when consuming a bacterium
-          this.zoa.grow(1.2);
+          this.zoa.grow(1.2 * 0.5);
         }
         
         // Disappear instantly when completely under zoa
@@ -232,7 +232,7 @@ export class Game {
           worm.hasBeenScored = true;
           
           // Grow the zoa slightly when consuming a bacterium
-          this.zoa.grow(1.2);
+          this.zoa.grow(1.2 * 0.5);
         }
         
         // Disappear instantly when completely under zoa
@@ -272,7 +272,7 @@ export class Game {
           
           // Grow the zoa by the calculated radius increase
           if (radiusIncrease > 0) {
-            this.zoa.grow(radiusIncrease);
+            this.zoa.grow(radiusIncrease * 0.5);
           }
         }
       }
@@ -291,7 +291,7 @@ export class Game {
           stenta.hasBeenScored = true;
           
           // Grow the zoa more when consuming a stenta (final consumption bonus)
-          this.zoa.grow(3.0);
+          this.zoa.grow(3.0 * 0.5);
         }
         
         // Disappear instantly when completely under zoa (like worms/germs)

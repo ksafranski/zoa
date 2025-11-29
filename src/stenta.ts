@@ -94,7 +94,8 @@ export class Stenta {
     
     // Size: ~3x the largest worm size (largest worm is ~49% of blob radius with 3:1 aspect)
     // So stenta body radius is ~1.47 * mainBlobRadius (3x the largest worm radius)
-    const sizeRatio = 1.47;
+    // Start at 50% of original size
+    const sizeRatio = 1.47 * 0.5;
     this.bodyRadius = mainBlobRadius * sizeRatio;
     this.targetRadius = this.bodyRadius; // Initialize target radius
     this.originalBodyRadius = this.bodyRadius;
@@ -727,7 +728,8 @@ export class Stenta {
     
     // Avoidance logic (similar to worms but with larger radius)
     // Stentas only avoid other stentas and main blob, NOT worms/germs (those are prey)
-    const avoidanceRadius = this.bodyRadius * 3;
+    // Avoid other stentas by half a body length
+    const avoidanceRadius = this.bodyLength * 0.5;
     const mainBlobAvoidanceRadius = 150; // Larger avoidance radius
     const blobMaxSpeed = 0.06;
     const maxAvoidanceSpeed = blobMaxSpeed * 1.5 * 0.7; // 30% slower evasion speed (was 1.5x, now 1.05x)
