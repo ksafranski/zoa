@@ -79,7 +79,7 @@ export class Stenta {
   private targetHairExtension: number = 0; // Target hair extension for smooth animation
   private static readonly BASE_HAIR_LENGTH: number = 13; // Base hair length
   private static readonly MAX_HAIR_LENGTH: number = Stenta.BASE_HAIR_LENGTH * 4; // Maximum extended hair length (4x base = 52 units)
-  private static readonly DETECTION_DISTANCE: number = Stenta.BASE_HAIR_LENGTH * 5; // Detection distance (5 hair lengths = 65 units)
+  private static readonly DETECTION_DISTANCE: number = Stenta.BASE_HAIR_LENGTH * 7; // Detection distance (7 hair lengths = 91 units, increased from 5)
   private static readonly STRIKE_DISTANCE: number = Stenta.BASE_HAIR_LENGTH * 3; // Strike distance - when to extend hair (3 hair lengths = 39 units)
   private static readonly FIELD_OF_VISION: number = Math.PI / 2; // 90 degrees field of vision (45 degrees each side)
   private targetRadius: number; // Target radius for smooth growth animation
@@ -501,8 +501,10 @@ export class Stenta {
   /**
    * Check if a creature is within reach of the front hair (like zoa's grab system)
    * Returns the creature if it can be grabbed, null otherwise
+   * @param creature The creature to check
+   * @param isConsuming If true, uses more forgiving range to maintain consumption
    */
-  private checkHairGrab(creature: { getX: () => number; getY: () => number; getRadius: () => number }): boolean {
+  private checkHairGrab(creature: { getX: () => number; getY: () => number; getRadius: () => number }, isConsuming: boolean = false): boolean {
     // Get front tip position (hair base)
     const tipPoint = this.calculateTipPoint();
     const cos = Math.cos(this.smoothedMovementAngle);
@@ -515,25 +517,26 @@ export class Stenta {
     const dyToCreature = creature.getY() - tipWorldY;
     const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
     
-    // Check if creature is within strike distance (3 hair lengths)
-    // Stenta will extend hair up to 4x to reach, but only starts grabbing at 3x range
-    const grabRadius = Stenta.STRIKE_DISTANCE; // 3 hair lengths = 39 units
+    // When consuming, use max hair length as range (more forgiving to prevent bouncing)
+    // When not consuming, use strike distance (stricter for initial grab)
+    const grabRadius = isConsuming ? Stenta.MAX_HAIR_LENGTH : Stenta.STRIKE_DISTANCE;
     if (distToCreature > grabRadius + creature.getRadius()) {
       return false; // Too far to grab
     }
     
-    // Check if creature is in front (within 90 degree field of vision)
+    // When consuming, be more forgiving with angle check (allow wider angle)
+    // When not consuming, use strict 90 degree field of vision
     const angleToCreature = Math.atan2(dyToCreature, dxToCreature);
     let angleDiff = angleToCreature - this.smoothedMovementAngle;
     while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
     while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
     
-    const halfFOV = Stenta.FIELD_OF_VISION / 2; // 45 degrees each side
+    const halfFOV = isConsuming ? Math.PI : (Stenta.FIELD_OF_VISION / 2); // Full 180 degrees when consuming, 45 degrees when not
     if (Math.abs(angleDiff) > halfFOV) {
-      return false; // Not in front
+      return false; // Not in front (or not in acceptable range when consuming)
     }
     
-    return true; // Within reach and in front
+    return true; // Within reach and in acceptable angle
   }
 
   /**
@@ -613,6 +616,7 @@ export class Stenta {
       const targetRadius = Math.max(minSize, this.bodyRadius - shrinkAmount);
       
       this.bodyRadius = targetRadius;
+      this.targetRadius = targetRadius; // Update target radius so it doesn't grow back
       this.bodyLength = Math.max(this.originalBodyLength * 0.3, this.bodyLength - shrinkAmount * 4.5); // Maintain aspect ratio
       this.frontRadius = this.bodyRadius * 0.8; // Maintain front radius ratio
       
@@ -824,9 +828,48 @@ export class Stenta {
     
     // Handle consumption if currently consuming
     if (this.consumingCreature) {
-      // Check if still within grab range and in front
-      if (this.consumingCreature.shouldRemove() || !this.checkHairGrab(this.consumingCreature)) {
+      // Store prey position before checking if it's removed (for post-consumption turn)
+      const preyX = this.consumingCreature.getX();
+      const preyY = this.consumingCreature.getY();
+      
+      // Check if still within grab range and in front (use forgiving range when consuming)
+      if (this.consumingCreature.shouldRemove() || !this.checkHairGrab(this.consumingCreature, true)) {
         // Stop consuming if creature is removed or out of reach/not in front
+        // Turn slightly away from where the prey was and move on
+        const tipPoint = this.calculateTipPoint();
+        const cos = Math.cos(this.smoothedMovementAngle);
+        const sin = Math.sin(this.smoothedMovementAngle);
+        const tipWorldX = this.x + tipPoint.x * cos - tipPoint.y * sin;
+        const tipWorldY = this.y + tipPoint.x * sin + tipPoint.y * cos;
+        
+        // Calculate direction away from prey (turn 30-45 degrees away from prey direction)
+        const dx = preyX - tipWorldX;
+        const dy = preyY - tipWorldY;
+        const distToPrey = Math.sqrt(dx * dx + dy * dy);
+        
+        if (distToPrey > 0) {
+          // Calculate angle to prey
+          const angleToPrey = Math.atan2(dy, dx);
+          
+          // Turn away from prey: rotate 30-45 degrees perpendicular to the prey direction
+          // Choose random side (left or right) to turn away
+          const turnDirection = Math.random() > 0.5 ? 1 : -1; // 1 = right, -1 = left
+          const turnAmount = turnDirection * (Math.random() > 0.5 ? Math.PI / 6 : Math.PI / 4); // 30 or 45 degrees
+          const turnAwayAngle = angleToPrey + turnAmount;
+          
+          // Smoothly turn toward the away angle
+          let angleDiff = turnAwayAngle - this.smoothedMovementAngle;
+          while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
+          while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
+          
+          // Turn up to 45 degrees per update
+          const maxTurn = Math.PI / 4;
+          const clampedTurn = Math.max(-maxTurn, Math.min(maxTurn, angleDiff));
+          this.smoothedMovementAngle += clampedTurn * 0.15; // Smooth turn
+          while (this.smoothedMovementAngle > Math.PI) this.smoothedMovementAngle -= 2 * Math.PI;
+          while (this.smoothedMovementAngle < -Math.PI) this.smoothedMovementAngle += 2 * Math.PI;
+        }
+        
         this.consumingCreature = null;
         this.targetHairExtension = 0;
         this.currentSpeed = this.baseSpeed;
@@ -847,11 +890,11 @@ export class Stenta {
           const massConsumed = preyMassBefore - preyMassAfter;
           
           // Grow stenta proportionally to mass consumed
-          // Add a small percentage (5%) of consumed mass to stenta's mass
+          // Add a percentage (25%) of consumed mass to stenta's mass
           if (massConsumed > 0) {
             const stentaCurrentRadius = this.bodyRadius;
             const stentaCurrentMass = stentaCurrentRadius * stentaCurrentRadius;
-            const massToAdd = massConsumed * 0.05; // Only 5% of consumed mass
+            const massToAdd = massConsumed * 0.25; // 25% of consumed mass
             const stentaNewMass = stentaCurrentMass + massToAdd;
             const stentaNewRadius = Math.sqrt(stentaNewMass);
             const radiusIncrease = stentaNewRadius - stentaCurrentRadius;
@@ -879,16 +922,28 @@ export class Stenta {
         const extensionFactor = Math.min(1.0, distToCreature / maxHairLength);
         this.targetHairExtension = extensionFactor;
         
-        // Turn toward creature to maintain connection (keep facing it)
+        // Turn toward creature to maintain connection smoothly
         const targetAngle = Math.atan2(dy, dx);
         let angleDiff = targetAngle - this.smoothedMovementAngle;
         while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
         while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
         
-        // Turn toward creature to maintain connection
-        const maxTurnPerUpdate = Math.PI / 4; // 45 degrees max
-        const turnAmount = Math.max(-maxTurnPerUpdate, Math.min(maxTurnPerUpdate, angleDiff));
-        this.smoothedMovementAngle += turnAmount * 0.3; // Moderate turning to maintain connection
+        // Smooth turning: use adaptive turn rate for smooth connection maintenance
+        const maxTurnAngle = Math.PI / 4; // 45 degrees max per update
+        const absAngleDiff = Math.abs(angleDiff);
+        let turnRate: number;
+        
+        if (absAngleDiff < Math.PI / 12) { // Less than 15 degrees
+          turnRate = 0.2; // Smooth for small corrections
+        } else if (absAngleDiff < Math.PI / 6) { // Less than 30 degrees
+          turnRate = 0.12; // Medium speed
+        } else {
+          turnRate = 0.08; // Slower for large turns
+        }
+        
+        // Clamp turn amount to max turn angle
+        const turnAmount = Math.max(-maxTurnAngle, Math.min(maxTurnAngle, angleDiff));
+        this.smoothedMovementAngle += turnAmount * turnRate; // Smooth turning to maintain connection
         while (this.smoothedMovementAngle > Math.PI) this.smoothedMovementAngle -= 2 * Math.PI;
         while (this.smoothedMovementAngle < -Math.PI) this.smoothedMovementAngle += 2 * Math.PI;
         
@@ -918,38 +973,51 @@ export class Stenta {
         const dy = closestPrey.getY() - tipWorldY;
         const distance = Math.sqrt(dx * dx + dy * dy);
         
-        // Only extend hair if solidly within strike range
-        // Use a conservative threshold - only extend when very close (2.5x hair length)
+        // Only extend hair if within 2.5 hair lengths of creature's edge
         const conservativeStrikeDistance = Stenta.BASE_HAIR_LENGTH * 2.5; // 32.5 units
-        if (distance <= conservativeStrikeDistance) {
-          // Very close - extend hair toward creature
+        const distanceToEdge = distance - closestPrey.getRadius(); // Distance from tip to creature edge
+        if (distanceToEdge <= conservativeStrikeDistance && distanceToEdge > 0) {
+          // Very close - extend hair toward creature (proportional to distance to edge)
           const maxHairLength = Stenta.MAX_HAIR_LENGTH;
-          const extensionFactor = Math.min(1.0, distance / maxHairLength);
+          const extensionFactor = Math.min(1.0, distanceToEdge / maxHairLength);
           this.targetHairExtension = extensionFactor;
         } else {
           // Still approaching - keep hair retracted
           this.targetHairExtension = 0;
         }
         
-        // Turn toward target
+        // Turn toward target smoothly
         const targetAngle = Math.atan2(dy, dx);
         let angleDiff = targetAngle - this.smoothedMovementAngle;
         while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
         while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
         
-        // Turn toward target (max 45 degrees per update)
-        const maxTurnPerUpdate = Math.PI / 4;
-        const turnAmount = Math.max(-maxTurnPerUpdate, Math.min(maxTurnPerUpdate, angleDiff));
-        this.smoothedMovementAngle += turnAmount * 0.4; // Faster turning when hunting
+        // Smooth turning: use a gradual turn rate that scales with angle difference
+        const maxTurnAngle = Math.PI / 4; // 45 degrees max per update
+        const absAngleDiff = Math.abs(angleDiff);
+        
+        // Calculate turn rate: faster for small corrections, slower for large turns
+        let turnRate: number;
+        if (absAngleDiff < Math.PI / 12) { // Less than 15 degrees
+          turnRate = 0.15; // Smooth for small corrections
+        } else if (absAngleDiff < Math.PI / 6) { // Less than 30 degrees
+          turnRate = 0.1; // Medium speed
+        } else {
+          turnRate = 0.08; // Slower for large turns
+        }
+        
+        // Clamp turn amount to max turn angle
+        const turnAmount = Math.max(-maxTurnAngle, Math.min(maxTurnAngle, angleDiff));
+        this.smoothedMovementAngle += turnAmount * turnRate; // Smooth turning
         while (this.smoothedMovementAngle > Math.PI) this.smoothedMovementAngle -= 2 * Math.PI;
         while (this.smoothedMovementAngle < -Math.PI) this.smoothedMovementAngle += 2 * Math.PI;
         
         // Increase speed when hunting
-        this.currentSpeed = this.baseSpeed * 1.5;
+        this.currentSpeed = this.baseSpeed * 1.8; // Increased from 1.5 for faster pursuit
         this.speed = this.currentSpeed;
       }
     } else if (detectedPrey) {
-      // Detected prey at longer range (within 5 hair lengths, 90 degree FOV)
+      // Detected prey at longer range (within 7 hair lengths, 90 degree FOV)
       // Pursue it by turning and moving toward it
       this.targetCreature = detectedPrey;
       
@@ -963,30 +1031,43 @@ export class Stenta {
       const dy = detectedPrey.getY() - tipWorldY;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
-      // Turn toward detected prey
+      // Turn toward detected prey smoothly
       const targetAngle = Math.atan2(dy, dx);
       let angleDiff = targetAngle - this.smoothedMovementAngle;
       while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
       while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
       
-      // Turn toward target (max 45 degrees per update)
-      const maxTurnPerUpdate = Math.PI / 4;
-      const turnAmount = Math.max(-maxTurnPerUpdate, Math.min(maxTurnPerUpdate, angleDiff));
-      this.smoothedMovementAngle += turnAmount * 0.4; // Faster turning when hunting
+      // Smooth turning: use a gradual turn rate that scales with angle difference
+      const maxTurnAngle = Math.PI / 4; // 45 degrees max per update
+      const absAngleDiff = Math.abs(angleDiff);
+      
+      // Calculate turn rate: faster for small corrections, slower for large turns
+      let turnRate: number;
+      if (absAngleDiff < Math.PI / 12) { // Less than 15 degrees
+        turnRate = 0.15; // Smooth for small corrections
+      } else if (absAngleDiff < Math.PI / 6) { // Less than 30 degrees
+        turnRate = 0.1; // Medium speed
+      } else {
+        turnRate = 0.08; // Slower for large turns
+      }
+      
+      // Clamp turn amount to max turn angle
+      const turnAmount = Math.max(-maxTurnAngle, Math.min(maxTurnAngle, angleDiff));
+      this.smoothedMovementAngle += turnAmount * turnRate; // Smooth turning
       while (this.smoothedMovementAngle > Math.PI) this.smoothedMovementAngle -= 2 * Math.PI;
       while (this.smoothedMovementAngle < -Math.PI) this.smoothedMovementAngle += 2 * Math.PI;
       
       // Increase speed when hunting
-      this.currentSpeed = this.baseSpeed * 1.5;
+      this.currentSpeed = this.baseSpeed * 1.8; // Increased from 1.5 for faster pursuit
       this.speed = this.currentSpeed;
       
-      // Only extend hair if VERY close (conservative distance)
-      // Use 2.5x hair length to ensure solidly within striking range
+      // Only extend hair if within 2.5 hair lengths of creature's edge
       const conservativeStrikeDistance = Stenta.BASE_HAIR_LENGTH * 2.5; // 32.5 units
-      if (distance <= conservativeStrikeDistance) {
-        // Very close - extend hair toward prey
+      const distanceToEdge = distance - detectedPrey.getRadius(); // Distance from tip to creature edge
+      if (distanceToEdge <= conservativeStrikeDistance && distanceToEdge > 0) {
+        // Very close - extend hair toward prey (proportional to distance to edge)
         const maxHairLength = Stenta.MAX_HAIR_LENGTH;
-        const extensionFactor = Math.min(1.0, distance / maxHairLength);
+        const extensionFactor = Math.min(1.0, distanceToEdge / maxHairLength);
         this.targetHairExtension = extensionFactor;
       } else {
         // Still approaching - keep hair retracted during pursuit
@@ -1019,15 +1100,18 @@ export class Stenta {
     this.directionChangeTimer += deltaTime;
     
     // Check edges
-    const margin = this.getRadius() + 5;
-    const nearLeftEdge = this.x - margin < 0;
-    const nearRightEdge = this.x + margin > this.maxWidth;
-    const nearTopEdge = this.y - margin < 0;
-    const nearBottomEdge = this.y + margin > this.maxHeight;
+    // When hunting/consuming, use smaller margin to allow getting close to edges for consumption
+    // Otherwise use normal margin for edge avoidance
+    const edgeMargin = isActivelyHunting ? Math.max(this.frontRadius, 20) : (this.getRadius() + 5);
+    const nearLeftEdge = this.x - edgeMargin < 0;
+    const nearRightEdge = this.x + edgeMargin > this.maxWidth;
+    const nearTopEdge = this.y - edgeMargin < 0;
+    const nearBottomEdge = this.y + edgeMargin > this.maxHeight;
     const nearEdge = nearLeftEdge || nearRightEdge || nearTopEdge || nearBottomEdge;
     
     // Change direction if needed (slower turning) - but don't override predator behavior
-    if (!this.targetCreature && (nearEdge || hasAvoidance || this.directionChangeTimer >= this.directionChangeInterval)) {
+    // Allow edge approach when actively hunting/consuming
+    if (!isActivelyHunting && (nearEdge || hasAvoidance || this.directionChangeTimer >= this.directionChangeInterval)) {
       const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
       let currentAngle: number;
       if (currentSpeed > 0.001) {
@@ -1114,20 +1198,23 @@ export class Stenta {
     }
     
     // Bounce off edges
-    if (this.x - this.getRadius() < 0) {
-      this.x = this.getRadius();
+    // When hunting/consuming, use smaller collision radius to allow getting closer to edges
+    const collisionRadius = isActivelyHunting ? Math.max(this.frontRadius, 20) : this.getRadius();
+    
+    if (this.x - collisionRadius < 0) {
+      this.x = collisionRadius;
       this.vx = Math.abs(this.vx);
     }
-    if (this.x + this.getRadius() > this.maxWidth) {
-      this.x = this.maxWidth - this.getRadius();
+    if (this.x + collisionRadius > this.maxWidth) {
+      this.x = this.maxWidth - collisionRadius;
       this.vx = -Math.abs(this.vx);
     }
-    if (this.y - this.getRadius() < 0) {
-      this.y = this.getRadius();
+    if (this.y - collisionRadius < 0) {
+      this.y = collisionRadius;
       this.vy = Math.abs(this.vy);
     }
-    if (this.y + this.getRadius() > this.maxHeight) {
-      this.y = this.maxHeight - this.getRadius();
+    if (this.y + collisionRadius > this.maxHeight) {
+      this.y = this.maxHeight - collisionRadius;
       this.vy = -Math.abs(this.vy);
     }
   }
@@ -1542,7 +1629,7 @@ export class Stenta {
     const targetCreature = this.consumingCreature || this.targetCreature;
     
     if (targetCreature) {
-      // When pursuing or consuming, extend hair toward the creature (like zoa's hairs extend toward grabbed creatures)
+      // When pursuing or consuming, extend hair toward the creature
       // Transform tip to world coordinates
       const cos = Math.cos(this.smoothedMovementAngle);
       const sin = Math.sin(this.smoothedMovementAngle);
@@ -1554,30 +1641,61 @@ export class Stenta {
       const dyToCreature = targetCreature.getY() - tipWorldY;
       const distToCreature = Math.sqrt(dxToCreature * dxToCreature + dyToCreature * dyToCreature);
       
-      // Extend hair toward creature
-      const maxHairLength = Stenta.MAX_HAIR_LENGTH;
-      let hairLength: number;
+      // Calculate distance to creature's edge
+      const distanceToEdge = distToCreature - targetCreature.getRadius();
+      const strikeDistance = Stenta.BASE_HAIR_LENGTH * 2.5; // 2.5 hair lengths
       
-      if (this.consumingCreature) {
-        // When consuming, ALWAYS extend to reach the creature center (no max limit)
-        // This ensures continuous contact during consumption
-        hairLength = distToCreature;
+      // Always extend hair when consuming, or if within 2.5 hair lengths when pursuing
+      if (this.consumingCreature || (distanceToEdge <= strikeDistance && distanceToEdge > 0)) {
+        // Extend hair toward creature
+        const maxHairLength = Stenta.MAX_HAIR_LENGTH;
+        let hairLength: number;
+        
+        if (this.consumingCreature) {
+          // When consuming, ALWAYS extend to reach the creature center (no max limit)
+          // This ensures continuous contact during consumption
+          hairLength = distToCreature;
+        } else {
+          // When just pursuing, only extend if within strike distance
+          // Cap at max hair length, but scale based on distance to edge
+          hairLength = Math.min(maxHairLength, distanceToEdge + targetCreature.getRadius());
+        }
+        
+        // Safety check for division by zero
+        if (distToCreature > 0) {
+          const dirX = dxToCreature / distToCreature;
+          const dirY = dyToCreature / distToCreature;
+          
+          // Transform direction back to local coordinates
+          const localDirX = dirX * cos + dirY * sin;
+          const localDirY = -dirX * sin + dirY * cos;
+          
+          hairEndX = frontPointLocalX + localDirX * hairLength;
+          hairEndY = frontPointLocalY + localDirY * hairLength;
+        } else {
+          // Fallback if distance is 0 (shouldn't happen, but safety)
+          hairEndX = frontPointLocalX;
+          hairEndY = frontPointLocalY;
+        }
       } else {
-        // When just pursuing, cap at max hair length
-        hairLength = Math.min(maxHairLength, distToCreature);
+        // Target exists but out of range - use normal hair extension
+        const hairLength = Stenta.BASE_HAIR_LENGTH + (Stenta.MAX_HAIR_LENGTH - Stenta.BASE_HAIR_LENGTH) * this.hairExtension;
+        
+        const baseDirX = 1; // Forward direction in local coordinates (+X)
+        const baseDirY = 0;
+        
+        // Add subtle wiggle animation (perpendicular to forward direction)
+        const wiggleAmount = 1.2;
+        const wiggleSpeed = 0.8;
+        const wiggle = Math.sin(this.morphTime * wiggleSpeed) * wiggleAmount;
+        const wigglePerpX = 0; // Perpendicular to forward direction (in local space, this is +Y)
+        const wigglePerpY = 1;
+        
+        hairEndX = frontPointLocalX + baseDirX * hairLength + wigglePerpX * wiggle;
+        hairEndY = frontPointLocalY + baseDirY * hairLength + wigglePerpY * wiggle;
       }
-      
-      const dirX = dxToCreature / distToCreature;
-      const dirY = dyToCreature / distToCreature;
-      
-      // Transform direction back to local coordinates
-      const localDirX = dirX * cos + dirY * sin;
-      const localDirY = -dirX * sin + dirY * cos;
-      
-      hairEndX = frontPointLocalX + localDirX * hairLength;
-      hairEndY = frontPointLocalY + localDirY * hairLength;
     } else {
-      // Normal: extend forward with wiggle
+      // Normal: extend forward with wiggle (no target creature)
       const hairLength = Stenta.BASE_HAIR_LENGTH + (Stenta.MAX_HAIR_LENGTH - Stenta.BASE_HAIR_LENGTH) * this.hairExtension;
       
       const baseDirX = 1; // Forward direction in local coordinates (+X)
