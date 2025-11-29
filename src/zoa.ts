@@ -1054,38 +1054,39 @@ export class Zoa {
     }
 
     // Draw inset layers for edge-following gradient effect
-    // Start with outer shape (lightest color), then draw progressively inset darker layers
+    // INVERTED: darker at edges, lighter in center
     const gradientLayers = 10;
-    const maxInset = this.radius * 0.25; // Maximum inset distance (thinner)
+    const maxInset = this.radius * 0.4; // Maximum inset distance
     
-    // Base color - deeper teal (innermost/darkest)
-    const baseR = parseInt('38', 16);  // 56
-    const baseG = parseInt('98', 16);  // 152
-    const baseB = parseInt('A8', 16);  // 168
+    // Light color - lighter blue (innermost/center) for inverted effect
+    const centerR = parseInt('A0', 16);  // 160 - lighter center
+    const centerG = parseInt('C0', 16);  // 192 - lighter center
+    const centerB = parseInt('E0', 16);  // 224 - lighter center
     
-    // Lightest color at edges - softer teal
-    const lightR = parseInt('6A', 16);  // 106
-    const lightG = parseInt('B8', 16);  // 184
-    const lightB = parseInt('C8', 16);  // 200
+    // Dark color at edges - darker blue
+    const edgeR = parseInt('50', 16);   // 80 - darker edges
+    const edgeG = parseInt('70', 16);   // 112 - darker edges
+    const edgeB = parseInt('90', 16);   // 144 - darker edges
     
-    // Draw outer shape with lightest color first
-    const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
+    // Draw outer shape with darkest color first (translucent ghost effect)
+    const outerColor = `rgba(${edgeR}, ${edgeG}, ${edgeB}, 0.2)`;
     
     this.drawZoaShape(ctx, points);
     ctx.fillStyle = outerColor;
     ctx.fill();
     
-    // Draw progressively inset darker layers
+    // Draw progressively inset lighter layers (translucent, lighter toward center)
     let currentPoints = points;
     for (let layer = 1; layer <= gradientLayers; layer++) {
-      const insetProgress = layer / gradientLayers; // 1 = fully inset (base color)
+      const insetProgress = layer / gradientLayers; // 1 = fully inset (center/light color)
       
-      // Calculate color: darker as we go inward, interpolating from light color to base color
-      const lightness = 1.0 - insetProgress;
-      const r = baseR + Math.floor((lightR - baseR) * lightness);
-      const g = baseG + Math.floor((lightG - baseG) * lightness);
-      const b = baseB + Math.floor((lightB - baseB) * lightness);
-      const color = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+      // Calculate color: lighter as we go inward, interpolating from edge to center color
+      const r = edgeR + Math.floor((centerR - edgeR) * insetProgress);
+      const g = edgeG + Math.floor((centerG - edgeG) * insetProgress);
+      const b = edgeB + Math.floor((centerB - edgeB) * insetProgress);
+      // Translucent ghost effect - lighter in center with opacity variation
+      const alpha = 0.15 + (insetProgress * 0.2); // 0.15 to 0.35
+      const color = `rgba(${r}, ${g}, ${b}, ${alpha})`;
       
       // Generate inset points for this layer
       const layerInset = maxInset / gradientLayers;
@@ -1103,11 +1104,11 @@ export class Zoa {
     this.drawZoaShape(ctx, points);
     ctx.clip();
     
-    // Dot color: same as border and hairs
-    const dotR = parseInt('48', 16);  // 72
-    const dotG = parseInt('88', 16);  // 136
-    const dotB = parseInt('98', 16);  // 152
-    const dotColor = `#${dotR.toString(16).padStart(2, '0')}${dotG.toString(16).padStart(2, '0')}${dotB.toString(16).padStart(2, '0')}`;
+    // Dot color: whiteish blue (translucent for ghost effect)
+    const dotR = parseInt('B0', 16);  // 176
+    const dotG = parseInt('D0', 16);  // 208
+    const dotB = parseInt('E8', 16);  // 232
+    const dotColor = `rgba(${dotR}, ${dotG}, ${dotB}, 0.3)`;
     
     ctx.fillStyle = dotColor;
     // Maximum distance from center to avoid gradient area (with extra padding)
@@ -1174,10 +1175,10 @@ export class Zoa {
     
     ctx.restore();
     
-    // Draw border with teal tone
+    // Draw border with darker blue tone (ghost border)
     this.drawZoaShape(ctx, points);
-    ctx.strokeStyle = '#488898'; // Muted teal border
-    ctx.lineWidth = 2.25;
+    ctx.strokeStyle = '#A0C0E0'; // Darker blue border for ghost effect
+    ctx.lineWidth = 1;
     ctx.stroke();
 
     // Draw hairs around the zoa perimeter
@@ -1460,38 +1461,39 @@ export class Zoa {
     }
 
     // Draw inset layers for edge-following gradient effect
-    // Start with outer shape (lightest color), then draw progressively inset darker layers
+    // INVERTED: darker at edges, lighter in center
     const gradientLayers = 10;
-    const maxInset = this.radius * 0.25; // Maximum inset distance (thinner)
+    const maxInset = this.radius * 0.4; // Maximum inset distance
     
-    // Base color - deeper teal (innermost/darkest)
-    const baseR = parseInt('38', 16);  // 56
-    const baseG = parseInt('98', 16);  // 152
-    const baseB = parseInt('A8', 16);  // 168
+    // Light color - lighter blue (innermost/center) for inverted effect
+    const centerR = parseInt('A0', 16);  // 160 - lighter center
+    const centerG = parseInt('C0', 16);  // 192 - lighter center
+    const centerB = parseInt('E0', 16);  // 224 - lighter center
     
-    // Lightest color at edges - softer teal
-    const lightR = parseInt('6A', 16);  // 106
-    const lightG = parseInt('B8', 16);  // 184
-    const lightB = parseInt('C8', 16);  // 200
+    // Dark color at edges - darker blue
+    const edgeR = parseInt('50', 16);   // 80 - darker edges
+    const edgeG = parseInt('70', 16);   // 112 - darker edges
+    const edgeB = parseInt('90', 16);   // 144 - darker edges
     
-    // Draw outer shape with lightest color first
-    const outerColor = `#${lightR.toString(16).padStart(2, '0')}${lightG.toString(16).padStart(2, '0')}${lightB.toString(16).padStart(2, '0')}`;
+    // Draw outer shape with darkest color first (translucent ghost effect)
+    const outerColor = `rgba(${edgeR}, ${edgeG}, ${edgeB}, 0.2)`;
     
     this.drawZoaShape(ctx, points);
     ctx.fillStyle = outerColor;
     ctx.fill();
     
-    // Draw progressively inset darker layers
+    // Draw progressively inset lighter layers (translucent, lighter toward center)
     let currentPoints = points;
     for (let layer = 1; layer <= gradientLayers; layer++) {
-      const insetProgress = layer / gradientLayers; // 1 = fully inset (base color)
+      const insetProgress = layer / gradientLayers; // 1 = fully inset (center/light color)
       
-      // Calculate color: darker as we go inward, interpolating from light color to base color
-      const lightness = 1.0 - insetProgress;
-      const r = baseR + Math.floor((lightR - baseR) * lightness);
-      const g = baseG + Math.floor((lightG - baseG) * lightness);
-      const b = baseB + Math.floor((lightB - baseB) * lightness);
-      const color = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+      // Calculate color: lighter as we go inward, interpolating from edge to center color
+      const r = edgeR + Math.floor((centerR - edgeR) * insetProgress);
+      const g = edgeG + Math.floor((centerG - edgeG) * insetProgress);
+      const b = edgeB + Math.floor((centerB - edgeB) * insetProgress);
+      // Translucent ghost effect - lighter in center with opacity variation
+      const alpha = 0.15 + (insetProgress * 0.2); // 0.15 to 0.35
+      const color = `rgba(${r}, ${g}, ${b}, ${alpha})`;
       
       // Generate inset points for this layer
       const layerInset = maxInset / gradientLayers;
@@ -1509,11 +1511,11 @@ export class Zoa {
     this.drawZoaShape(ctx, points);
     ctx.clip();
     
-    // Dot color: same as border and hairs
-    const dotR = parseInt('48', 16);  // 72
-    const dotG = parseInt('88', 16);  // 136
-    const dotB = parseInt('98', 16);  // 152
-    const dotColor = `#${dotR.toString(16).padStart(2, '0')}${dotG.toString(16).padStart(2, '0')}${dotB.toString(16).padStart(2, '0')}`;
+    // Dot color: whiteish blue (translucent for ghost effect)
+    const dotR = parseInt('B0', 16);  // 176
+    const dotG = parseInt('D0', 16);  // 208
+    const dotB = parseInt('E8', 16);  // 232
+    const dotColor = `rgba(${dotR}, ${dotG}, ${dotB}, 0.3)`;
     
     ctx.fillStyle = dotColor;
     // Maximum distance from center to avoid gradient area (with extra padding)
@@ -1580,10 +1582,10 @@ export class Zoa {
     
     ctx.restore();
     
-    // Draw border with teal tone
+    // Draw border with darker blue tone (ghost border)
     this.drawZoaShape(ctx, points);
-    ctx.strokeStyle = '#488898'; // Muted teal border
-    ctx.lineWidth = 2.25;
+    ctx.strokeStyle = '#A0C0E0'; // Darker blue border for ghost effect
+    ctx.lineWidth = 1;
     ctx.stroke();
 
     // Draw hairs around the zoa perimeter with bacterium interaction
@@ -1596,10 +1598,10 @@ export class Zoa {
   private drawHairs(ctx: CanvasRenderingContext2D, zoaPoints: { x: number; y: number }[], bacteria: Array<any>): void {
     const hairLength = 13; // Increased from 9px to reach further
     const hairSpacing = 10; // Spaced 10px apart
-    const hairColor = '#488898'; // Muted teal, matching border
+    const hairColor = '#A0C0E0'; // Darker blue for ghost effect, matching border
     
     ctx.strokeStyle = hairColor;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     
     // Calculate total perimeter length
     let totalPerimeter = 0;

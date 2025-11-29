@@ -31,6 +31,9 @@ export class Worm {
   private smoothedMovementAngle: number = 0; // Smoothly interpolated angle for rendering
   private isTurning: boolean = false; // Track if currently turning
   private turnThreshold: number = Math.PI / 30; // ~6 degrees - threshold for detecting turns
+  private wavePhase: number = 0; // Phase for S-curve wave animation
+  private waveSpeed: number; // Speed of wave propagation along body
+  private waveAmplitude: number; // How much the body curves (in radians)
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number, mainBlobRadius: number) {
     this.x = x;
@@ -38,17 +41,17 @@ export class Worm {
     this.maxWidth = maxWidth;
     this.maxHeight = maxHeight;
     
-    // Size: 15-35% of main blob (base radius) - slightly bigger
-    const sizeRatio = 0.15 + Math.random() * 0.2; // 0.15 to 0.35
+    // Size: 15-35% of main blob (base radius), then 40% bigger for more ethereal presence
+    const sizeRatio = (0.15 + Math.random() * 0.2) * 1.4; // 0.21 to 0.49 (40% bigger)
     this.radius = mainBlobRadius * sizeRatio;
     
     // Length is 3x the width (3:1 aspect ratio)
     this.length = this.radius * 3; // 3:1 ratio (length:width)
     
-    // Lighter, more green color
-    this.fillR = parseInt('A0', 16);  // 160 (lighter)
-    this.fillG = parseInt('B8', 16);  // 184 (more green, lighter)
-    this.fillB = parseInt('A8', 16);  // 168 (lighter)
+    // Whiteish green color
+    this.fillR = parseInt('C0', 16);  // 192 (whiteish)
+    this.fillG = parseInt('E0', 16);  // 224 (whiteish green)
+    this.fillB = parseInt('C0', 16);  // 192 (whiteish)
     
     // Calculate border color (darker version)
     this.borderR = Math.max(0, this.fillR - 30);
@@ -66,6 +69,10 @@ export class Worm {
     
     // Expansion speed - faster expansion when moving faster
     this.expansionSpeed = 0.003 + Math.random() * 0.002; // Random speed variation
+    
+    // S-curve wave parameters
+    this.waveSpeed = 0.002 + Math.random() * 0.001; // Wave propagation speed
+    this.waveAmplitude = 0.15 + Math.random() * 0.1; // Wave amplitude (0.15 to 0.25 radians, ~8-14 degrees)
     
     // Initialize random direction
     const angle = Math.random() * Math.PI * 2;
@@ -138,7 +145,7 @@ export class Worm {
     this.isBeingPulled = false;
   }
 
-  public update(deltaTime: number, otherCreatures: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean }>, mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
+  public update(deltaTime: number, otherCreatures: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean; isPointNearBody?: ((x: number, y: number, margin: number) => boolean) | null; getAvoidanceMarginForPoint?: (x: number, y: number) => number }>, mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
     // Don't update if fading out
     if (this.isFadingOut) {
       this.fadeOutTimer += deltaTime;
@@ -147,6 +154,9 @@ export class Worm {
 
     // Update morphing animation time
     this.morphTime += deltaTime * 0.001;
+    
+    // Update wave phase for S-curve animation
+    this.wavePhase += deltaTime * this.waveSpeed;
     
     // Calculate current movement angle
     const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
@@ -211,13 +221,34 @@ export class Worm {
       // Skip self by checking if distance is very small (same position)
       if (distance < 0.1) continue;
       
-      // If too close, add avoidance vector
-      if (distance < avoidanceRadius && distance > 0) {
-        // Normalize and invert (point away from other creature)
-        const avoidanceStrength = (avoidanceRadius - distance) / avoidanceRadius; // Stronger when closer
-        avoidanceX -= (dx / distance) * avoidanceStrength;
-        avoidanceY -= (dy / distance) * avoidanceStrength;
-        hasAvoidance = true;
+      // Check if this is a stenta (has isPointNearBody method) - check against entire body
+      const otherAsAny = other as any;
+      if (otherAsAny.isPointNearBody && typeof otherAsAny.isPointNearBody === 'function') {
+        // For stentas, use stronger avoidance similar to zoa avoidance
+        // Get position-specific avoidance margin (stronger near head)
+        const stentaAvoidanceRadius = otherAsAny.getAvoidanceMarginForPoint 
+          ? otherAsAny.getAvoidanceMarginForPoint(this.x, this.y)
+          : 120; // Fallback to base margin
+        
+        // Check if within avoidance radius (similar to zoa avoidance)
+        if (distance < stentaAvoidanceRadius && distance > 0) {
+          // Calculate avoidance strength similar to zoa avoidance
+          const avoidanceStrength = (stentaAvoidanceRadius - distance) / stentaAvoidanceRadius;
+          
+          // Stronger avoidance vector (similar to zoa)
+          avoidanceX -= (dx / distance) * avoidanceStrength;
+          avoidanceY -= (dy / distance) * avoidanceStrength;
+          hasAvoidance = true;
+        }
+      } else {
+        // Standard circular avoidance for other creatures
+        if (distance < avoidanceRadius && distance > 0) {
+          // Normalize and invert (point away from other creature)
+          const avoidanceStrength = (avoidanceRadius - distance) / avoidanceRadius; // Stronger when closer
+          avoidanceX -= (dx / distance) * avoidanceStrength;
+          avoidanceY -= (dy / distance) * avoidanceStrength;
+          hasAvoidance = true;
+        }
       }
     }
     
@@ -366,7 +397,7 @@ export class Worm {
     // Set opacity based on fade-out state
     const savedAlpha = ctx.globalAlpha;
     const fadeProgress = this.getFadeOutProgress();
-    ctx.globalAlpha = fadeProgress;
+    ctx.globalAlpha = 0.75 * fadeProgress; // 75% opacity for slight transparency
     
     // Use smoothed movement angle for rendering (prevents blinking)
     const movementAngle = this.smoothedMovementAngle;
@@ -395,42 +426,82 @@ export class Worm {
     const halfWidth = currentWidth / 2;
     const cornerRadius = halfWidth; // Radius equals half width for circular ends
     
-    // Draw rounded rectangle with circular ends
+    // Draw gradient layers for depth
+    const gradientLayers = 5;
+    const maxInset = Math.min(halfLength, halfWidth) * 0.25; // Maximum inset distance
+    
+    // Base color - much darker (innermost) for strong 3D effect
+    const baseR = Math.max(0, this.fillR - 55);
+    const baseG = Math.max(0, this.fillG - 55);
+    const baseB = Math.max(0, this.fillB - 55);
+    
+    // Lightest color at edges - brighter for strong 3D effect
+    const lightR = Math.min(255, this.fillR + 30);
+    const lightG = Math.min(255, this.fillG + 30);
+    const lightB = Math.min(255, this.fillB + 30);
+    
+    // Draw progressively inset darker layers (translucent)
+    for (let layer = gradientLayers; layer >= 0; layer--) {
+      const insetProgress = layer / gradientLayers; // 0 = fully inset (base color), 1 = outer (light color)
+      
+      // Calculate inset amount for this layer
+      const layerInset = maxInset * (1 - insetProgress);
+      
+      // Calculate dimensions for this layer
+      const layerHalfLength = halfLength - layerInset;
+      const layerHalfWidth = halfWidth - layerInset;
+      const layerCornerRadius = Math.max(0, cornerRadius - layerInset);
+      
+      // Calculate color: darker as we go inward
+      const lightness = insetProgress;
+      const r = baseR + Math.floor((lightR - baseR) * lightness);
+      const g = baseG + Math.floor((lightG - baseG) * lightness);
+      const b = baseB + Math.floor((lightB - baseB) * lightness);
+      // Very transparent background for ethereal feel
+      const color = `rgba(${r}, ${g}, ${b}, 0.05)`;
+      
+      // Draw rounded rectangle for this layer
+      ctx.beginPath();
+      
+      if (layerHalfLength > 0 && layerHalfWidth > 0) {
+        if (ctx.roundRect) {
+          ctx.roundRect(-layerHalfLength, -layerHalfWidth, layerHalfLength * 2, layerHalfWidth * 2, layerCornerRadius);
+        } else {
+          // Manually draw rounded rectangle with circular ends
+          ctx.moveTo(-layerHalfLength + layerCornerRadius, -layerHalfWidth);
+          ctx.lineTo(layerHalfLength - layerCornerRadius, -layerHalfWidth);
+          ctx.arc(layerHalfLength - layerCornerRadius, 0, layerCornerRadius, -Math.PI / 2, Math.PI / 2, false);
+          ctx.lineTo(-layerHalfLength + layerCornerRadius, layerHalfWidth);
+          ctx.arc(-layerHalfLength + layerCornerRadius, 0, layerCornerRadius, Math.PI / 2, -Math.PI / 2, false);
+          ctx.closePath();
+        }
+        
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+    }
+    
+    // Draw border with lighter, more opaque version of fill color
     ctx.beginPath();
     
-    // Use roundRect if available (modern browsers), otherwise draw manually
     if (ctx.roundRect) {
       ctx.roundRect(-halfLength, -halfWidth, currentLength, currentWidth, cornerRadius);
     } else {
-      // Manually draw rounded rectangle with circular ends
-      // Start at top-left corner (before the rounded end)
       ctx.moveTo(-halfLength + cornerRadius, -halfWidth);
-      
-      // Top edge (straight line)
       ctx.lineTo(halfLength - cornerRadius, -halfWidth);
-      
-      // Right rounded end (semicircle)
       ctx.arc(halfLength - cornerRadius, 0, cornerRadius, -Math.PI / 2, Math.PI / 2, false);
-      
-      // Bottom edge (straight line)
       ctx.lineTo(-halfLength + cornerRadius, halfWidth);
-      
-      // Left rounded end (semicircle)
       ctx.arc(-halfLength + cornerRadius, 0, cornerRadius, Math.PI / 2, -Math.PI / 2, false);
-      
-      // Close path
       ctx.closePath();
     }
     
-    // Fill with stored color
-    const fillColor = `#${this.fillR.toString(16).padStart(2, '0')}${this.fillG.toString(16).padStart(2, '0')}${this.fillB.toString(16).padStart(2, '0')}`;
-    ctx.fillStyle = fillColor;
-    ctx.fill();
-    
-    // Draw border with stored darker color
-    const borderColor = `#${this.borderR.toString(16).padStart(2, '0')}${this.borderG.toString(16).padStart(2, '0')}${this.borderB.toString(16).padStart(2, '0')}`;
+    // Lighter, more opaque border - lighten the fill color by adding 40
+    const borderR = Math.min(255, this.fillR + 40);
+    const borderG = Math.min(255, this.fillG + 40);
+    const borderB = Math.min(255, this.fillB + 40);
+    const borderColor = `rgba(${borderR}, ${borderG}, ${borderB}, 0.7)`;
     ctx.strokeStyle = borderColor;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     ctx.stroke();
     
     ctx.restore();

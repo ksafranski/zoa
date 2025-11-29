@@ -15,6 +15,8 @@ export class Germ {
   private wave2Speed: number; // Random wave 2 speed
   private wave1Frequency: number; // Random wave 1 frequency
   private wave2Frequency: number; // Random wave 2 frequency
+  private sizeVariationSpeed: number; // Speed of size oscillation
+  private sizeVariationAmount: number; // How much size varies (0.9 to 1.1)
   private directionChangeTimer: number = 0;
   private directionChangeInterval: number = 2000 + Math.random() * 3000; // Change direction every 2-5 seconds
   private fadeOutTimer: number = 0; // Timer for fade-out animation
@@ -38,25 +40,25 @@ export class Germ {
     this.maxWidth = maxWidth;
     this.maxHeight = maxHeight;
     
-    // Size: 10-30% of main blob
-    const sizeRatio = 0.1 + Math.random() * 0.2; // 0.1 to 0.3
+    // Size: 10-30% of main blob, then 40% bigger for more ethereal presence
+    const sizeRatio = (0.1 + Math.random() * 0.2) * 1.4; // 0.14 to 0.42 (40% bigger)
     this.radius = mainBlobRadius * sizeRatio;
     
     // Randomize shape complexity (8-16 points)
     this.numPoints = 8 + Math.floor(Math.random() * 9); // 8 to 16 points
     
-    // All creatures are greyish teal
-    this.fillR = parseInt('A0', 16);  // 160
-    this.fillG = parseInt('C8', 16);  // 200
-    this.fillB = parseInt('C8', 16);  // 200
+    // Light grey color
+    this.fillR = parseInt('C0', 16);  // 192
+    this.fillG = parseInt('C0', 16);  // 192
+    this.fillB = parseInt('C0', 16);  // 192
     
     // Calculate border color (darker version)
     this.borderR = Math.max(0, this.fillR - 30);
     this.borderG = Math.max(0, this.fillG - 30);
     this.borderB = Math.max(0, this.fillB - 30);
     
-    // Morph amplitude scales with radius - increased for more variation
-    this.morphAmplitude = this.radius * (0.18 + Math.random() * 0.12); // 0.18 to 0.30, randomized per creature
+    // Morph amplitude scales with radius - increased significantly for more variation
+    this.morphAmplitude = this.radius * (0.25 + Math.random() * 0.20); // 0.25 to 0.45, randomized per creature (more dramatic shape changes)
     
     // Random morph speed (0.5x to 2.0x speed)
     this.morphSpeed = 0.5 + Math.random() * 1.5;
@@ -66,6 +68,10 @@ export class Germ {
     this.wave2Speed = 0.6 + Math.random() * 0.4; // 0.6 to 1.0
     this.wave1Frequency = 1 + Math.floor(Math.random() * 3); // 1, 2, or 3
     this.wave2Frequency = 2 + Math.floor(Math.random() * 3); // 2, 3, or 4
+    
+    // Random size variation parameters - increased for more dramatic changes
+    this.sizeVariationSpeed = 0.2 + Math.random() * 0.5; // 0.2 to 0.7 (wider range, includes slower speeds)
+    this.sizeVariationAmount = 0.15 + Math.random() * 0.15; // 0.15 to 0.30 (15% to 30% size variation - doubled)
     
     // Speed: base speed relative to size (larger = faster)
     // Base speed is slightly faster than blob's drift speed (0.008)
@@ -144,7 +150,7 @@ export class Germ {
     this.isBeingPulled = false;
   }
 
-  public update(deltaTime: number, otherGerms: Germ[], mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
+  public update(deltaTime: number, otherCreatures: Array<{ getX: () => number; getY: () => number; getRadius: () => number; shouldRemove: () => boolean; isPointNearBody?: ((x: number, y: number, margin: number) => boolean) | null; getAvoidanceMarginForPoint?: (x: number, y: number) => number }>, mainBlob: { getX: () => number; getY: () => number; getRadius: () => number } | null): void {
     // Don't update if fading out
     if (this.isFadingOut) {
       this.fadeOutTimer += deltaTime;
@@ -163,21 +169,45 @@ export class Germ {
     let avoidanceY = 0;
     let hasAvoidance = false;
     
-    // Avoid other germs
-    for (const other of otherGerms) {
-      if (other === this || other.isFadingOut) continue; // Skip self and fading out blobs
+    // Avoid other creatures (germs, worms, and stentas)
+    for (const other of otherCreatures) {
+      if (other.shouldRemove()) continue; // Skip fading out creatures
       
       const dx = other.getX() - this.x;
       const dy = other.getY() - this.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
-      // If too close, add avoidance vector
-      if (distance < avoidanceRadius && distance > 0) {
-        // Normalize and invert (point away from other blob)
-        const avoidanceStrength = (avoidanceRadius - distance) / avoidanceRadius; // Stronger when closer
-        avoidanceX -= (dx / distance) * avoidanceStrength;
-        avoidanceY -= (dy / distance) * avoidanceStrength;
-        hasAvoidance = true;
+      // Skip self by checking if distance is very small (same position)
+      if (distance < 0.1) continue;
+      
+      // Check if this is a stenta (has isPointNearBody method) - check against entire body
+      const otherAsAny = other as any;
+      if (otherAsAny.isPointNearBody && typeof otherAsAny.isPointNearBody === 'function') {
+        // For stentas, use stronger avoidance similar to zoa avoidance
+        // Get position-specific avoidance margin (stronger near head)
+        const stentaAvoidanceRadius = otherAsAny.getAvoidanceMarginForPoint 
+          ? otherAsAny.getAvoidanceMarginForPoint(this.x, this.y)
+          : 120; // Fallback to base margin
+        
+        // Check if within avoidance radius (similar to zoa avoidance)
+        if (distance < stentaAvoidanceRadius && distance > 0) {
+          // Calculate avoidance strength similar to zoa avoidance
+          const avoidanceStrength = (stentaAvoidanceRadius - distance) / stentaAvoidanceRadius;
+          
+          // Stronger avoidance vector (similar to zoa)
+          avoidanceX -= (dx / distance) * avoidanceStrength;
+          avoidanceY -= (dy / distance) * avoidanceStrength;
+          hasAvoidance = true;
+        }
+      } else {
+        // Standard circular avoidance for other creatures
+        if (distance < avoidanceRadius && distance > 0) {
+          // Normalize and invert (point away from other creature)
+          const avoidanceStrength = (avoidanceRadius - distance) / avoidanceRadius; // Stronger when closer
+          avoidanceX -= (dx / distance) * avoidanceStrength;
+          avoidanceY -= (dy / distance) * avoidanceStrength;
+          hasAvoidance = true;
+        }
       }
     }
     
@@ -349,11 +379,63 @@ export class Germ {
     ctx.closePath();
   }
 
+  /**
+   * Generate inset points by moving each point inward along its normal vector
+   */
+  private generateInsetPoints(points: { x: number; y: number }[], insetAmount: number): { x: number; y: number }[] {
+    const insetPoints: { x: number; y: number }[] = [];
+    
+    for (let i = 0; i < points.length; i++) {
+      const prev = points[(i - 1 + points.length) % points.length];
+      const curr = points[i];
+      const next = points[(i + 1) % points.length];
+      
+      // Calculate edge vectors
+      const edge1X = curr.x - prev.x;
+      const edge1Y = curr.y - prev.y;
+      const edge2X = next.x - curr.x;
+      const edge2Y = next.y - curr.y;
+      
+      // Normalize edge vectors
+      const len1 = Math.sqrt(edge1X * edge1X + edge1Y * edge1Y);
+      const len2 = Math.sqrt(edge2X * edge2X + edge2Y * edge2Y);
+      
+      if (len1 > 0 && len2 > 0) {
+        const norm1X = -edge1Y / len1; // Perpendicular to edge1 (pointing inward)
+        const norm1Y = edge1X / len1;
+        const norm2X = -edge2Y / len2; // Perpendicular to edge2 (pointing inward)
+        const norm2Y = edge2X / len2;
+        
+        // Average the two normals for smooth inset
+        const avgNormX = (norm1X + norm2X) / 2;
+        const avgNormY = (norm1Y + norm2Y) / 2;
+        const avgNormLen = Math.sqrt(avgNormX * avgNormX + avgNormY * avgNormY);
+        
+        if (avgNormLen > 0) {
+          // Normalize and apply inset
+          const insetX = curr.x + (avgNormX / avgNormLen) * insetAmount;
+          const insetY = curr.y + (avgNormY / avgNormLen) * insetAmount;
+          insetPoints.push({ x: insetX, y: insetY });
+        } else {
+          insetPoints.push({ x: curr.x, y: curr.y });
+        }
+      } else {
+        insetPoints.push({ x: curr.x, y: curr.y });
+      }
+    }
+    
+    return insetPoints;
+  }
+
   public render(ctx: CanvasRenderingContext2D): void {
     // Set opacity based on fade-out state
     const savedAlpha = ctx.globalAlpha;
     const fadeProgress = this.getFadeOutProgress();
-    ctx.globalAlpha = fadeProgress;
+    ctx.globalAlpha = 0.75 * fadeProgress; // 75% opacity for slight transparency
+    
+    // Calculate size variation over time (smooth oscillation)
+    const sizeVariation = 1.0 + Math.sin(this.morphTime * this.sizeVariationSpeed) * this.sizeVariationAmount;
+    const currentBaseRadius = this.radius * sizeVariation;
     
     // Generate shape points with morphing
     const points: { x: number; y: number }[] = [];
@@ -367,7 +449,7 @@ export class Germ {
       
       // Combine waves for organic variation
       const morphOffset = (wave1 + wave2) * this.morphAmplitude;
-      const currentRadius = this.radius + morphOffset;
+      const currentRadius = currentBaseRadius + morphOffset;
       
       const x = this.x + Math.cos(angle) * currentRadius;
       const y = this.y + Math.sin(angle) * currentRadius;
@@ -375,22 +457,61 @@ export class Germ {
       points.push({ x, y });
     }
 
-    // Draw blob shape with size-based colors
+    // Draw gradient layers for depth
+    const gradientLayers = 6;
+    const maxInset = currentBaseRadius * 0.3; // Maximum inset distance (scales with size variation)
+    
+    // Base color - much darker (innermost) for strong 3D effect
+    const baseR = Math.max(0, this.fillR - 60);
+    const baseG = Math.max(0, this.fillG - 60);
+    const baseB = Math.max(0, this.fillB - 60);
+    
+    // Lightest color at edges - brighter for strong 3D effect
+    const lightR = Math.min(255, this.fillR + 30);
+    const lightG = Math.min(255, this.fillG + 30);
+    const lightB = Math.min(255, this.fillB + 30);
+    
+    // Draw outer shape with lightest color first (very transparent background)
+    const outerColor = `rgba(${lightR}, ${lightG}, ${lightB}, 0.05)`;
+    
     this.drawBlobShape(ctx, points);
-    
-    // Use stored colors (calculated once in constructor based on size)
-    const fillColor = `#${this.fillR.toString(16).padStart(2, '0')}${this.fillG.toString(16).padStart(2, '0')}${this.fillB.toString(16).padStart(2, '0')}`;
-    
-    ctx.fillStyle = fillColor;
+    ctx.fillStyle = outerColor;
     ctx.fill();
     
-    // Draw border with stored darker color
+    // Draw progressively inset darker layers (very transparent)
+    let currentPoints = points;
+    for (let layer = 1; layer <= gradientLayers; layer++) {
+      const insetProgress = layer / gradientLayers; // 1 = fully inset (base color)
+      
+      // Calculate color: darker as we go inward
+      const lightness = 1.0 - insetProgress;
+      const r = baseR + Math.floor((lightR - baseR) * lightness);
+      const g = baseG + Math.floor((lightG - baseG) * lightness);
+      const b = baseB + Math.floor((lightB - baseB) * lightness);
+      // Very transparent background for ethereal feel
+      const color = `rgba(${r}, ${g}, ${b}, 0.05)`;
+      
+      // Generate inset points for this layer
+      const layerInset = maxInset / gradientLayers;
+      currentPoints = this.generateInsetPoints(currentPoints, layerInset);
+      
+      // Draw inset layer
+      this.drawBlobShape(ctx, currentPoints);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    
+    // Draw border with lighter, more opaque version of fill color
     this.drawBlobShape(ctx, points);
     
-    const borderColor = `#${this.borderR.toString(16).padStart(2, '0')}${this.borderG.toString(16).padStart(2, '0')}${this.borderB.toString(16).padStart(2, '0')}`;
+    // Lighter, more opaque border - lighten the fill color by adding 40
+    const borderR = Math.min(255, this.fillR + 40);
+    const borderG = Math.min(255, this.fillG + 40);
+    const borderB = Math.min(255, this.fillB + 40);
+    const borderColor = `rgba(${borderR}, ${borderG}, ${borderB}, 0.7)`;
     
     ctx.strokeStyle = borderColor;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     ctx.stroke();
     
     // Restore alpha

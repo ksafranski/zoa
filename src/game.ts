@@ -1,6 +1,8 @@
 import { Zoa } from './zoa';
 import { Germ } from './germ';
 import { Worm } from './worm';
+import { Stenta } from './stenta';
+import { Particle } from './particle';
 
 export class Game {
   private canvas: HTMLCanvasElement;
@@ -8,6 +10,8 @@ export class Game {
   private zoa: Zoa;
   private germs: Germ[] = [];
   private worms: Worm[] = [];
+  private stentas: Stenta[] = [];
+  private particles: Particle[] = [];
   private animationFrameId: number | null = null;
   private score: number = 0;
 
@@ -82,6 +86,26 @@ export class Game {
       const pos = spawnBacterium(x, y, margin);
       this.worms.push(new Worm(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius));
     }
+    
+    // Initialize stentas (2-4 random number, they're larger and rarer)
+    const numStentas = 2 + Math.floor(Math.random() * 3); // 2 to 4
+    for (let i = 0; i < numStentas; i++) {
+      // Random position, ensuring they don't spawn too close to edges or main zoa
+      const margin = mainZoaRadius * 3; // Larger margin for larger creatures
+      const x = margin + Math.random() * (this.canvas.width - margin * 2);
+      const y = margin + Math.random() * (this.canvas.height - margin * 2);
+      
+      const pos = spawnBacterium(x, y, margin);
+      this.stentas.push(new Stenta(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius));
+    }
+    
+    // Initialize particles (100-200 floating dust particles for more atmosphere)
+    const numParticles = 100 + Math.floor(Math.random() * 101); // 100 to 200
+    for (let i = 0; i < numParticles; i++) {
+      const x = Math.random() * this.canvas.width;
+      const y = Math.random() * this.canvas.height;
+      this.particles.push(new Particle(x, y, this.canvas.width, this.canvas.height));
+    }
 
     // Handle clicks
     this.canvas.addEventListener('click', (e) => this.handleClick(e));
@@ -101,6 +125,14 @@ export class Game {
     for (const worm of this.worms) {
       worm.setBounds(this.canvas.width, this.canvas.height);
     }
+    // Update bounds for all stentas
+    for (const stenta of this.stentas) {
+      stenta.setBounds(this.canvas.width, this.canvas.height);
+    }
+    // Update bounds for all particles
+    for (const particle of this.particles) {
+      particle.setBounds(this.canvas.width, this.canvas.height);
+    }
   }
 
   private handleClick(e: MouseEvent): void {
@@ -111,10 +143,15 @@ export class Game {
   }
 
   private update(deltaTime: number): void {
+    // Update particles
+    for (const particle of this.particles) {
+      particle.update(deltaTime);
+    }
+    
     this.zoa.update(deltaTime);
     
     // Combine all bacteria for hair pull forces (pass actual instances, not wrappers)
-    const allBacteria: any[] = [...this.germs, ...this.worms];
+    const allBacteria: any[] = [...this.germs, ...this.worms, ...this.stentas];
     
     // Apply hair pull forces to all bacteria
     this.zoa.applyHairPullForces(allBacteria);
@@ -125,25 +162,36 @@ export class Game {
       getRadius: () => this.zoa.getRadius()
     };
     
-    // Combine all bacteria for avoidance (as wrapper objects for worms)
+    // Combine all bacteria for avoidance (as wrapper objects for worms and germs)
+    // Include stentas with special body-checking method
     const allBacteriaForAvoidance = [
       ...this.germs.map(b => ({
         getX: () => b.getX(),
         getY: () => b.getY(),
         getRadius: () => b.getRadius(),
-        shouldRemove: () => b.shouldRemove()
+        shouldRemove: () => b.shouldRemove(),
+        isPointNearBody: null as ((x: number, y: number, margin: number) => boolean) | null
       })),
       ...this.worms.map(w => ({
         getX: () => w.getX(),
         getY: () => w.getY(),
         getRadius: () => w.getRadius(),
-        shouldRemove: () => w.shouldRemove()
+        shouldRemove: () => w.shouldRemove(),
+        isPointNearBody: null as ((x: number, y: number, margin: number) => boolean) | null
+      })),
+      ...this.stentas.map(s => ({
+        getX: () => s.getX(),
+        getY: () => s.getY(),
+        getRadius: () => s.getRadius(),
+        shouldRemove: () => s.shouldRemove(),
+        isPointNearBody: (x: number, y: number, margin: number) => s.isPointNearBody(x, y, margin),
+        getAvoidanceMarginForPoint: (x: number, y: number) => s.getAvoidanceMarginForPoint(x, y)
       }))
     ];
     
-    // Update all germs with avoidance information (pass actual Germ array)
+    // Update all germs with avoidance information (pass all creatures including stentas)
     for (const germ of this.germs) {
-      germ.update(deltaTime, this.germs, mainZoaRef);
+      germ.update(deltaTime, allBacteriaForAvoidance, mainZoaRef);
       
       // Check if bacterium is grabbed by 2+ hairs and is under the zoa (completely consumed)
       if (!germ.shouldRemove() && this.zoa.isBacteriumGrabbed(germ) && germ.isUnderBlob(mainZoaRef)) {
@@ -192,9 +240,44 @@ export class Game {
       }
     }
     
+    // Stentas only avoid other stentas and the main blob (they're predators, not prey)
+    const stentaAvoidanceList = [
+      ...this.stentas.map(s => ({
+        getX: () => s.getX(),
+        getY: () => s.getY(),
+        getRadius: () => s.getRadius(),
+        shouldRemove: () => s.shouldRemove()
+      }))
+    ];
+    
+    // Update all stentas with avoidance information (only other stentas, not worms/germs)
+    for (const stenta of this.stentas) {
+      stenta.update(deltaTime, stentaAvoidanceList, mainZoaRef);
+      
+      // Check if stenta is grabbed by 2+ hairs and is under the zoa (completely consumed)
+      if (!stenta.shouldRemove() && this.zoa.isBacteriumGrabbed(stenta) && stenta.isUnderBlob(mainZoaRef)) {
+        // Only score once per stenta
+        if (!stenta.hasBeenScored) {
+          // Stentas are worth more points due to their larger size (15-25 points)
+          const radius = stenta.getRadius();
+          const points = Math.round(radius * 0.3); // Scale based on size
+          const clampedPoints = Math.max(15, Math.min(25, points)); // Clamp to 15-25
+          this.score += clampedPoints;
+          stenta.hasBeenScored = true;
+          
+          // Grow the zoa more when consuming a stenta
+          this.zoa.grow(3.0);
+        }
+        
+        // Disappear instantly when completely under zoa
+        stenta.startFadeOut();
+      }
+    }
+    
     // Remove faded-out bacteria
     this.germs = this.germs.filter(germ => !germ.shouldRemove());
     this.worms = this.worms.filter(worm => !worm.shouldRemove());
+    this.stentas = this.stentas.filter(stenta => !stenta.shouldRemove());
   }
 
   private render(): void {
@@ -203,11 +286,16 @@ export class Game {
       this.canvas.width, 0,  // Start at upper right
       0, this.canvas.height  // End at lower left
     );
-    // Background gradient with bright light blue tones
-    gradient.addColorStop(0, '#B0E5F5');  // Bright sky blue at upper right
-    gradient.addColorStop(1, '#D0F0FA');  // Very light blue at lower left
+    // Background gradient with dark theme - base #2d3238 getting darker
+    gradient.addColorStop(0, '#2d3238');  // Base dark gray at upper right
+    gradient.addColorStop(1, '#202327');  // Darker gray at lower left
     this.ctx.fillStyle = gradient;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    
+    // Draw particles in the background (very faint dust)
+    for (const particle of this.particles) {
+      particle.render(this.ctx);
+    }
 
     // Separate bacteria into grabbed and not grabbed
     const grabbedGerms: Germ[] = [];
@@ -230,6 +318,16 @@ export class Game {
       }
     }
     
+    const grabbedStentas: Stenta[] = [];
+    const notGrabbedStentas: Stenta[] = [];
+    for (const stenta of this.stentas) {
+      if (this.zoa.isBacteriumGrabbed(stenta)) {
+        grabbedStentas.push(stenta);
+      } else {
+        notGrabbedStentas.push(stenta);
+      }
+    }
+    
     // Draw grabbed bacteria first (below the zoa)
     for (const germ of grabbedGerms) {
       germ.render(this.ctx);
@@ -237,9 +335,12 @@ export class Game {
     for (const worm of grabbedWorms) {
       worm.render(this.ctx);
     }
+    for (const stenta of grabbedStentas) {
+      stenta.render(this.ctx);
+    }
     
     // Combine all bacteria for zoa rendering (pass actual instances)
-    const allBacteriaForRender = [...this.germs, ...this.worms];
+    const allBacteriaForRender = [...this.germs, ...this.worms, ...this.stentas];
     
     // Draw zoa with bacterium interaction for hairs
     this.zoa.renderWithBacteria(this.ctx, allBacteriaForRender);
@@ -250,6 +351,9 @@ export class Game {
     }
     for (const worm of notGrabbedWorms) {
       worm.render(this.ctx);
+    }
+    for (const stenta of notGrabbedStentas) {
+      stenta.render(this.ctx);
     }
     
     // Draw vignette effect (radial gradient with darker edges)
