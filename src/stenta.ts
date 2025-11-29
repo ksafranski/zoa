@@ -85,6 +85,8 @@ export class Stenta {
   private targetRadius: number; // Target radius for smooth growth animation
   private consumingCreature: any | null = null; // Currently consuming creature (worms/germs with shrink method)
   private consumptionShrinkRate: number = 25.0; // Rate at which victim shrinks per second (faster consumption)
+  private postConsumptionTimer: number = 0; // Timer to prevent movement after consuming (in milliseconds)
+  private static readonly POST_CONSUMPTION_PAUSE: number = 1000; // 1 second pause after consumption
 
   constructor(x: number, y: number, maxWidth: number, maxHeight: number, mainBlobRadius: number) {
     this.x = x;
@@ -589,6 +591,14 @@ export class Stenta {
       return;
     }
 
+    // Update post-consumption pause timer
+    if (this.postConsumptionTimer > 0) {
+      this.postConsumptionTimer -= deltaTime;
+      if (this.postConsumptionTimer < 0) {
+        this.postConsumptionTimer = 0;
+      }
+    }
+    
     // Update connection timer - persist connection for a short time even if hairs move away
     if (this.connectionTimer > 0) {
       this.connectionTimer -= deltaTime;
@@ -789,9 +799,12 @@ export class Stenta {
     }
     // If actively hunting, speed is set by hunting logic below
     
+    // Skip hunting, direction changes, and movement during post-consumption pause
+    const isPaused = this.postConsumptionTimer > 0;
+    
     // PREDATOR BEHAVIOR: Detect and hunt creatures (like zoa's grab system)
     // Filter out stentas and main blob from potential prey (only hunt worms and germs)
-    const potentialPrey = otherCreatures.filter(c => {
+    const potentialPrey = isPaused ? [] : otherCreatures.filter(c => {
       // Skip stentas (they're predators, not prey)
       // We can identify stentas by checking if they have getNucleusPosition method
       const asAny = c as any;
@@ -830,52 +843,16 @@ export class Stenta {
     
     // Handle consumption if currently consuming
     if (this.consumingCreature) {
-      // Store prey position before checking if it's removed (for post-consumption turn)
-      const preyX = this.consumingCreature.getX();
-      const preyY = this.consumingCreature.getY();
-      
       // Check if still within grab range and in front (use forgiving range when consuming)
       if (this.consumingCreature.shouldRemove() || !this.checkHairGrab(this.consumingCreature, true)) {
         // Stop consuming if creature is removed or out of reach/not in front
-        // Turn slightly away from where the prey was and move on
-        const tipPoint = this.calculateTipPoint();
-        const cos = Math.cos(this.smoothedMovementAngle);
-        const sin = Math.sin(this.smoothedMovementAngle);
-        const tipWorldX = this.x + tipPoint.x * cos - tipPoint.y * sin;
-        const tipWorldY = this.y + tipPoint.x * sin + tipPoint.y * cos;
-        
-        // Calculate direction away from prey (turn 30-45 degrees away from prey direction)
-        const dx = preyX - tipWorldX;
-        const dy = preyY - tipWorldY;
-        const distToPrey = Math.sqrt(dx * dx + dy * dy);
-        
-        if (distToPrey > 0) {
-          // Calculate angle to prey
-          const angleToPrey = Math.atan2(dy, dx);
-          
-          // Turn away from prey: rotate 30-45 degrees perpendicular to the prey direction
-          // Choose random side (left or right) to turn away
-          const turnDirection = Math.random() > 0.5 ? 1 : -1; // 1 = right, -1 = left
-          const turnAmount = turnDirection * (Math.random() > 0.5 ? Math.PI / 6 : Math.PI / 4); // 30 or 45 degrees
-          const turnAwayAngle = angleToPrey + turnAmount;
-          
-          // Smoothly turn toward the away angle
-          let angleDiff = turnAwayAngle - this.smoothedMovementAngle;
-          while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
-          while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
-          
-          // Turn up to 45 degrees per update
-          const maxTurn = Math.PI / 4;
-          const clampedTurn = Math.max(-maxTurn, Math.min(maxTurn, angleDiff));
-          this.smoothedMovementAngle += clampedTurn * 0.15; // Smooth turn
-          while (this.smoothedMovementAngle > Math.PI) this.smoothedMovementAngle -= 2 * Math.PI;
-          while (this.smoothedMovementAngle < -Math.PI) this.smoothedMovementAngle += 2 * Math.PI;
-        }
-        
+        // Do NOT turn or move - start pause timer immediately
         this.consumingCreature = null;
         this.targetHairExtension = 0;
         this.currentSpeed = this.baseSpeed;
         this.speed = this.currentSpeed;
+        // Start post-consumption pause timer - prevent movement for 2 seconds
+        this.postConsumptionTimer = Stenta.POST_CONSUMPTION_PAUSE;
       } else {
         // Continue consuming - shrink the victim quickly
         const shrinkAmount = this.consumptionShrinkRate * deltaTime * 0.001; // Convert to seconds
@@ -1113,7 +1090,8 @@ export class Stenta {
     
     // Change direction if needed (slower turning) - but don't override predator behavior
     // Allow edge approach when actively hunting/consuming
-    if (!isActivelyHunting && (nearEdge || hasAvoidance || this.directionChangeTimer >= this.directionChangeInterval)) {
+    // Skip direction changes during post-consumption pause
+    if (!isPaused && !isActivelyHunting && (nearEdge || hasAvoidance || this.directionChangeTimer >= this.directionChangeInterval)) {
       const currentSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
       let currentAngle: number;
       if (currentSpeed > 0.001) {
@@ -1177,26 +1155,29 @@ export class Stenta {
       }
     }
     
-    // Always align velocity with smoothed movement angle (head direction)
-    // This ensures movement is always forward (away from tail)
-    const targetVx = Math.cos(this.smoothedMovementAngle) * this.speed;
-    const targetVy = Math.sin(this.smoothedMovementAngle) * this.speed;
-    
-    // Smoothly interpolate velocity towards target (faster when hunting for responsiveness)
-    const velocitySmoothing = this.targetCreature ? 0.3 : 0.1; // Faster response when hunting
-    this.vx += (targetVx - this.vx) * velocitySmoothing;
-    this.vy += (targetVy - this.vy) * velocitySmoothing;
-    
-    // Apply pull force if being pulled
-    if (this.isBeingPulled) {
-      const pullSpeed = 0.05; // Slower pull due to larger size
-      this.x += this.pullForceX * pullSpeed * deltaTime;
-      this.y += this.pullForceY * pullSpeed * deltaTime;
-      this.clearPullForce();
-    } else {
-      // Normal movement
-      this.x += this.vx * deltaTime;
-      this.y += this.vy * deltaTime;
+    // Skip velocity updates and movement during post-consumption pause
+    if (!isPaused) {
+      // Always align velocity with smoothed movement angle (head direction)
+      // This ensures movement is always forward (away from tail)
+      const targetVx = Math.cos(this.smoothedMovementAngle) * this.speed;
+      const targetVy = Math.sin(this.smoothedMovementAngle) * this.speed;
+      
+      // Smoothly interpolate velocity towards target (faster when hunting for responsiveness)
+      const velocitySmoothing = this.targetCreature ? 0.3 : 0.1; // Faster response when hunting
+      this.vx += (targetVx - this.vx) * velocitySmoothing;
+      this.vy += (targetVy - this.vy) * velocitySmoothing;
+      
+      // Apply pull force if being pulled
+      if (this.isBeingPulled) {
+        const pullSpeed = 0.05; // Slower pull due to larger size
+        this.x += this.pullForceX * pullSpeed * deltaTime;
+        this.y += this.pullForceY * pullSpeed * deltaTime;
+        this.clearPullForce();
+      } else {
+        // Normal movement
+        this.x += this.vx * deltaTime;
+        this.y += this.vy * deltaTime;
+      }
     }
     
     // Bounce off edges
@@ -1503,49 +1484,50 @@ export class Stenta {
       nucleusPoints.push({ x: localX, y: localY });
     }
     
+    // Nucleus rendering disabled - kept invisible but collision detection still works
     // Draw nucleus blob shape with translucent background
-    ctx.beginPath();
-    for (let i = 0; i < nucleusPoints.length; i++) {
-      const p1 = nucleusPoints[i];
-      const p2 = nucleusPoints[(i + 1) % nucleusPoints.length];
-      const p3 = nucleusPoints[(i + 2) % nucleusPoints.length];
-      
-      if (i === 0) {
-        ctx.moveTo(p1.x, p1.y);
-      }
-      
-      // Use quadratic curves for smooth organic shape (similar to zoa)
-      const cpX = p2.x;
-      const cpY = p2.y;
-      ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
-    }
-    ctx.closePath();
-    
-    const nucleusFillColor = `rgba(${nucleusR}, ${nucleusG}, ${nucleusB}, 0.2)`; // Translucent background
-    ctx.fillStyle = nucleusFillColor;
-    ctx.fill();
-    
-    // Draw nucleus border with current color (darker nucleus color)
-    ctx.beginPath();
-    for (let i = 0; i < nucleusPoints.length; i++) {
-      const p1 = nucleusPoints[i];
-      const p2 = nucleusPoints[(i + 1) % nucleusPoints.length];
-      const p3 = nucleusPoints[(i + 2) % nucleusPoints.length];
-      
-      if (i === 0) {
-        ctx.moveTo(p1.x, p1.y);
-      }
-      
-      const cpX = p2.x;
-      const cpY = p2.y;
-      ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
-    }
-    ctx.closePath();
-    
-    const nucleusBorderColor = `rgba(${nucleusR}, ${nucleusG}, ${nucleusB}, 0.8)`;
-    ctx.strokeStyle = nucleusBorderColor;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    // ctx.beginPath();
+    // for (let i = 0; i < nucleusPoints.length; i++) {
+    //   const p1 = nucleusPoints[i];
+    //   const p2 = nucleusPoints[(i + 1) % nucleusPoints.length];
+    //   const p3 = nucleusPoints[(i + 2) % nucleusPoints.length];
+    //   
+    //   if (i === 0) {
+    //     ctx.moveTo(p1.x, p1.y);
+    //   }
+    //   
+    //   // Use quadratic curves for smooth organic shape (similar to zoa)
+    //   const cpX = p2.x;
+    //   const cpY = p2.y;
+    //   ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
+    // }
+    // ctx.closePath();
+    // 
+    // const nucleusFillColor = `rgba(${nucleusR}, ${nucleusG}, ${nucleusB}, 0.2)`; // Translucent background
+    // ctx.fillStyle = nucleusFillColor;
+    // ctx.fill();
+    // 
+    // // Draw nucleus border with current color (darker nucleus color)
+    // ctx.beginPath();
+    // for (let i = 0; i < nucleusPoints.length; i++) {
+    //   const p1 = nucleusPoints[i];
+    //   const p2 = nucleusPoints[(i + 1) % nucleusPoints.length];
+    //   const p3 = nucleusPoints[(i + 2) % nucleusPoints.length];
+    //   
+    //   if (i === 0) {
+    //     ctx.moveTo(p1.x, p1.y);
+    //   }
+    //   
+    //   const cpX = p2.x;
+    //   const cpY = p2.y;
+    //   ctx.quadraticCurveTo(cpX, cpY, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
+    // }
+    // ctx.closePath();
+    // 
+    // const nucleusBorderColor = `rgba(${nucleusR}, ${nucleusG}, ${nucleusB}, 0.8)`;
+    // ctx.strokeStyle = nucleusBorderColor;
+    // ctx.lineWidth = 1;
+    // ctx.stroke();
     
     // Draw border - one continuous shape
     ctx.beginPath();
