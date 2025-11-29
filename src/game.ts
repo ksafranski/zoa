@@ -14,6 +14,7 @@ export class Game {
   private particles: Particle[] = [];
   private animationFrameId: number | null = null;
   private score: number = 0;
+  private ambientAudio: HTMLAudioElement;
   
   // Depth progression system
   private depthLevel: number = 0; // Current depth level (0 = surface)
@@ -123,6 +124,11 @@ export class Game {
     // Initialize depth tracking
     this.initialCreatureCount = this.germs.length + this.worms.length + this.stentas.length;
     this.consumedCreatureCount = 0;
+
+    // Initialize ambient audio
+    this.ambientAudio = new Audio('/ambient_loop.mp3');
+    this.ambientAudio.loop = true;
+    this.ambientAudio.volume = 0.15; // Set to 15% volume for soft background music
 
     // Handle clicks
     this.canvas.addEventListener('click', (e) => this.handleClick(e));
@@ -729,6 +735,17 @@ export class Game {
   public start(): void {
     this.lastFrameTime = performance.now();
     this.animationFrameId = requestAnimationFrame(this.gameLoop);
+    
+    // Start ambient music
+    this.ambientAudio.play().catch(error => {
+      console.log('Audio playback failed:', error);
+      // If autoplay is blocked, try to play on first user interaction
+      const playOnInteraction = () => {
+        this.ambientAudio.play().catch(e => console.log('Audio still blocked:', e));
+        document.removeEventListener('click', playOnInteraction);
+      };
+      document.addEventListener('click', playOnInteraction);
+    });
   }
 
   public stop(): void {
@@ -736,6 +753,10 @@ export class Game {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
     }
+    
+    // Stop ambient music
+    this.ambientAudio.pause();
+    this.ambientAudio.currentTime = 0;
   }
 }
 
