@@ -33,6 +33,7 @@ export class Game {
     fadeProgress: number; // 0 to 1 for fade in animation (0 = invisible, 1 = full opacity)
     creature: Germ | Worm | Stenta;
   }> = [];
+  private initialZoaRadius: number; // Store initial Zoa radius for consistent creature sizing
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -54,9 +55,12 @@ export class Game {
       this.canvas.height
     );
 
+    // Store initial Zoa radius for consistent creature sizing across all depth levels
+    this.initialZoaRadius = this.zoa.getRadius();
+
     // Initialize bacteria (10-25 random number)
     const numGerms = 10 + Math.floor(Math.random() * 16); // 10 to 25
-    const mainZoaRadius = this.zoa.getRadius();
+    const mainZoaRadius = this.initialZoaRadius;
     
     // Helper function to spawn a bacterium at a valid position
     const spawnBacterium = (spawnX: number, spawnY: number, margin: number): { x: number; y: number } => {
@@ -315,7 +319,10 @@ export class Game {
     const spawnMultiplier = this.getDepthSpawnMultiplier();
     const numTransitionCreatures = Math.max(1, Math.floor(baseNumCreatures * spawnMultiplier)); // At least 1 creature
     
-    const mainZoaRadius = this.zoa.getRadius();
+    // Use initial Zoa radius for consistent creature sizing, not current (growing) radius
+    const creatureSizeRadius = this.initialZoaRadius;
+    // Use current Zoa radius for positioning to avoid spawning on top of the now-larger Zoa
+    const currentZoaRadius = this.zoa.getRadius();
     const mainZoaX = this.zoa.getX();
     const mainZoaY = this.zoa.getY();
     
@@ -333,8 +340,8 @@ export class Game {
         const dy = y - mainZoaY;
         const distance = Math.sqrt(dx * dx + dy * dy);
         
-        // Must be at least 2.5x the zoa radius away
-        if (distance >= mainZoaRadius * 2.5) {
+        // Must be at least 2.5x the current zoa radius away (use current radius for positioning)
+        if (distance >= currentZoaRadius * 2.5) {
           return { x, y };
         }
         
@@ -343,7 +350,7 @@ export class Game {
       
       // Fallback: spawn far from center
       const angle = Math.random() * Math.PI * 2;
-      const minDistance = mainZoaRadius * 2.5;
+      const minDistance = currentZoaRadius * 2.5;
       const maxDistance = Math.min(this.canvas.width, this.canvas.height) / 2 - margin;
       const dist = minDistance + Math.random() * (maxDistance - minDistance);
       return {
@@ -355,18 +362,19 @@ export class Game {
     for (let i = 0; i < numTransitionCreatures; i++) {
       const type = Math.random() < 0.4 ? 'germ' : (Math.random() < 0.7 ? 'worm' : 'stenta');
       
-      // Use appropriate margin based on creature type
-      const margin = type === 'stenta' ? mainZoaRadius * 3 : mainZoaRadius * 2;
+      // Use appropriate margin based on creature type (use current Zoa radius for positioning)
+      const margin = type === 'stenta' ? currentZoaRadius * 3 : currentZoaRadius * 2;
       const pos = spawnSafePosition(margin);
       
       let creature: Germ | Worm | Stenta;
       
+      // Use initial Zoa radius for creature sizing (consistent size across all depths)
       if (type === 'germ') {
-        creature = new Germ(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius);
+        creature = new Germ(pos.x, pos.y, this.canvas.width, this.canvas.height, creatureSizeRadius);
       } else if (type === 'worm') {
-        creature = new Worm(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius);
+        creature = new Worm(pos.x, pos.y, this.canvas.width, this.canvas.height, creatureSizeRadius);
       } else {
-        creature = new Stenta(pos.x, pos.y, this.canvas.width, this.canvas.height, mainZoaRadius);
+        creature = new Stenta(pos.x, pos.y, this.canvas.width, this.canvas.height, creatureSizeRadius);
       }
       
       this.transitionCreatures.push({
