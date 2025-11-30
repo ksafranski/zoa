@@ -14,7 +14,12 @@ export class Game {
   private particles: Particle[] = [];
   private animationFrameId: number | null = null;
   private score: number = 0;
-  private ambientAudio: HTMLAudioElement;
+  private audioContext: AudioContext | null = null;
+  private ambientBuffer: AudioBuffer | null = null;
+  private ambientSource: AudioBufferSourceNode | null = null;
+  private gainNode: GainNode | null = null;
+  private audioReady: boolean = false;
+  private audioAttempted: boolean = false;
   
   // Depth progression system
   private depthLevel: number = 0; // Current depth level (0 = surface)
@@ -125,10 +130,8 @@ export class Game {
     this.initialCreatureCount = this.germs.length + this.worms.length + this.stentas.length;
     this.consumedCreatureCount = 0;
 
-    // Initialize ambient audio
-    this.ambientAudio = new Audio('/ambient_loop.mp3');
-    this.ambientAudio.loop = true;
-    this.ambientAudio.volume = 0.15; // Set to 15% volume for soft background music
+    // Initialize Web Audio API for gapless looping
+    this.initAudio();
 
     // Handle clicks
     this.canvas.addEventListener('click', (e) => this.handleClick(e));
@@ -175,6 +178,104 @@ export class Game {
       this.startDepthTransition();
       console.log(`Manual depth transition triggered. Now at depth ${this.depthLevel}`);
     }
+  }
+
+  /**
+   * Initialize Web Audio API for gapless ambient music looping
+   */
+  private async initAudio(): Promise<void> {
+    try {
+      // Create audio context (will be resumed on user interaction if needed)
+      this.audioContext = new AudioContext();
+      
+      // Create gain node for volume control
+      this.gainNode = this.audioContext.createGain();
+      this.gainNode.gain.value = 0.15; // 15% volume for soft background music
+      this.gainNode.connect(this.audioContext.destination);
+      
+      // Load the audio file
+      const response = await fetch('/ambient_loop.mp3');
+      const arrayBuffer = await response.arrayBuffer();
+      this.ambientBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
+      
+      this.audioReady = true;
+      console.log('Ambient audio loaded successfully');
+      
+      // Try to start audio if game has already started
+      if (this.animationFrameId !== null && !this.audioAttempted) {
+        this.startAmbientAudio();
+      }
+    } catch (error) {
+      console.error('Failed to load ambient audio:', error);
+    }
+  }
+
+  /**
+   * Start playing the ambient audio with gapless looping
+   */
+  private startAmbientAudio(): void {
+    if (!this.audioReady || !this.audioContext || !this.ambientBuffer || !this.gainNode) {
+      console.log('Audio not ready yet');
+      return;
+    }
+
+    if (this.audioAttempted) {
+      console.log('Audio already attempted');
+      return;
+    }
+
+    this.audioAttempted = true;
+
+    // Function to actually start the audio
+    const playAudio = async () => {
+      try {
+        // Resume audio context if it's suspended (browser autoplay policy)
+        if (this.audioContext!.state === 'suspended') {
+          await this.audioContext!.resume();
+          console.log('Audio context resumed');
+        }
+
+        // Create a new buffer source for playback
+        this.ambientSource = this.audioContext!.createBufferSource();
+        this.ambientSource.buffer = this.ambientBuffer;
+        this.ambientSource.loop = true; // Enable gapless looping
+        this.ambientSource.connect(this.gainNode!);
+        this.ambientSource.start(0);
+        
+        console.log('Ambient music started successfully');
+      } catch (error) {
+        console.error('Failed to start audio:', error);
+      }
+    };
+
+    // Try to play immediately
+    playAudio();
+
+    // If autoplay is blocked, set up click handler to start on interaction
+    if (this.audioContext.state === 'suspended') {
+      console.log('Audio context suspended - will start on user interaction');
+      const resumeOnInteraction = () => {
+        playAudio();
+        document.removeEventListener('click', resumeOnInteraction);
+      };
+      document.addEventListener('click', resumeOnInteraction, { once: true });
+    }
+  }
+
+  /**
+   * Stop the ambient audio
+   */
+  private stopAmbientAudio(): void {
+    if (this.ambientSource) {
+      try {
+        this.ambientSource.stop();
+        this.ambientSource.disconnect();
+      } catch (error) {
+        // Source may already be stopped
+      }
+      this.ambientSource = null;
+    }
+    this.audioAttempted = false;
   }
 
   /**
@@ -736,16 +837,8 @@ export class Game {
     this.lastFrameTime = performance.now();
     this.animationFrameId = requestAnimationFrame(this.gameLoop);
     
-    // Start ambient music
-    this.ambientAudio.play().catch(error => {
-      console.log('Audio playback failed:', error);
-      // If autoplay is blocked, try to play on first user interaction
-      const playOnInteraction = () => {
-        this.ambientAudio.play().catch(e => console.log('Audio still blocked:', e));
-        document.removeEventListener('click', playOnInteraction);
-      };
-      document.addEventListener('click', playOnInteraction);
-    });
+    // Start ambient music (will handle autoplay restrictions automatically)
+    this.startAmbientAudio();
   }
 
   public stop(): void {
@@ -755,8 +848,7 @@ export class Game {
     }
     
     // Stop ambient music
-    this.ambientAudio.pause();
-    this.ambientAudio.currentTime = 0;
+    this.stopAmbientAudio();
   }
 }
 
