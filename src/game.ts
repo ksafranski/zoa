@@ -194,7 +194,7 @@ export class Game {
       
       // Create gain node for volume control
       this.gainNode = this.audioContext.createGain();
-      this.gainNode.gain.value = 0.15; // 15% volume for soft background music
+      this.gainNode.gain.value = 0.08; // 8% volume for soft background music
       this.gainNode.connect(this.audioContext.destination);
       
       // Load the audio file
